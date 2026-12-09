@@ -15,6 +15,8 @@ from torch.nn.attention.flex_attention import AuxRequest, BlockMask, create_bloc
 from transformers.masking_utils import ALL_MASK_ATTENTION_FUNCTIONS, eager_mask, flash_attention_mask
 from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
 
+from halo.kernels.inkling2_kernels import fused_sink_scale_transpose
+
 logger = logging.getLogger(__name__)
 
 INKLING2_RELATIVE_FLEX = "inkling2_relative_flex"
@@ -45,8 +47,15 @@ _MIN_ROW_LENGTH = _TILE + 1
 # inputs requiring grad or none), so it compiles twice per signature, a training and a forward-only graph, both at
 # warm-up. Dynamic, so each micro-batch's length reuses the graph.
 _compiled_flex = torch.compile(flex_attention, dynamic=True)
+# Separate compiled graph for uniform, unpadded batches (B > 1) on CUDA: Dynamo specializes B == 1 on _compiled_flex,
+# whereas B >= 2 shares one dynamic-batch graph across all batch sizes and sequence lengths.
+_compiled_flex_batched = torch.compile(flex_attention, dynamic=True)
 # Compiled, the mask function fuses into the block reduction, so no dense ``[q_len, kv_len]`` mask is built.
 _compiled_block_mask = torch.compile(create_block_mask, dynamic=True)
+
+_ALL_VALID_ATTR = "_inkling2_flex_all_valid"
+_RESTARTS_ATTR = "_inkling2_flex_restarts"
+_SHARED_BLOCK_MASKS: dict[tuple[torch.device, int | None, int], BlockMask] = {}
 
 
 class _WarmupCall(NamedTuple):
@@ -112,6 +121,45 @@ def _row_block_masks(
     ]
     cache[key] = (padding_mask, block_masks)
     return block_masks
+
+
+def _shared_block_mask(window: int | None, length: int, device: torch.device) -> BlockMask:
+    """Broadcastable ``B=None, H=None`` block mask for uniform, unpadded batches without mid-row document restarts."""
+    key = (device, window, length)
+    mask = _SHARED_BLOCK_MASKS.get(key)
+    if mask is not None:
+        return mask
+    if window is None:
+        first = torch.zeros(length, device=device, dtype=torch.int32)
+    else:
+        first = torch.clamp(torch.arange(length, device=device, dtype=torch.int32) - (window - 1), min=0)
+    valid = torch.ones(length, device=device, dtype=torch.int32)
+
+    def mask_mod(b, h, q_idx, kv_idx):
+        return (kv_idx <= q_idx) & (kv_idx >= first[q_idx]) & (valid[kv_idx] > 0)
+
+    with torch.no_grad(), torch.autocast(device.type, enabled=False):
+        mask = _compiled_block_mask(mask_mod, B=None, H=None, Q_LEN=length, KV_LEN=length, device=device)
+    if len(_SHARED_BLOCK_MASKS) >= 32:
+        _SHARED_BLOCK_MASKS.clear()
+    _SHARED_BLOCK_MASKS[key] = mask
+    return mask
+
+
+def _is_uniform_unpadded(position_ids: torch.Tensor, attention_mask: torch.Tensor | None) -> bool:
+    """True when every row shares the same non-restarting causal/window mask and has zero padding tokens."""
+    if attention_mask is not None:
+        all_valid = getattr(attention_mask, _ALL_VALID_ATTR, None)
+        if all_valid is None:
+            all_valid = bool(attention_mask.bool().all())
+            setattr(attention_mask, _ALL_VALID_ATTR, all_valid)
+        if not all_valid:
+            return False
+    restarts = getattr(position_ids, _RESTARTS_ATTR, None)
+    if restarts is None:
+        restarts = bool((position_ids[..., 1:] == 0).any())
+        setattr(position_ids, _RESTARTS_ATTR, restarts)
+    return not restarts
 
 
 def _relative_score_mod(position_bias: torch.Tensor):
@@ -193,42 +241,64 @@ def inkling2_relative_flex_attention(
         position_ids = torch.arange(length, device=query.device).unsqueeze(0)
     if attention_mask is not None and attention_mask.dim() != 2:
         raise ValueError(f"{INKLING2_RELATIVE_FLEX} takes a 2D padding mask, got shape {tuple(attention_mask.shape)}.")
-    block_masks = _row_block_masks(position_ids, attention_mask, sliding_window, batch, length)
     padding = max(_MIN_ROW_LENGTH - length, 0)
-    if padding:
-        query, key, value = (torch.nn.functional.pad(t, (0, 0, 0, padding)) for t in (query, key, value))
-        # Padded in the layout the relative-logits patch emits, a transposed [batch, q_len, heads, rel_extent].
-        position_bias = torch.nn.functional.pad(position_bias.transpose(1, 2), (0, 0, 0, 0, 0, padding)).transpose(
-            1, 2
-        )
-    else:
-        # The compiled graph guards on strides, and the layers hand over transposed views and copies alike.
+    use_batched = query.is_cuda and batch > 1 and padding == 0 and _is_uniform_unpadded(position_ids, attention_mask)
+    if use_batched:
+        shared_mask = _shared_block_mask(sliding_window, length, query.device)
         query, key, value = query.contiguous(), key.contiguous(), value.contiguous()
+    else:
+        block_masks = _row_block_masks(position_ids, attention_mask, sliding_window, batch, length)
+        if padding:
+            query, key, value = (torch.nn.functional.pad(t, (0, 0, 0, padding)) for t in (query, key, value))
+            # Padded in the layout the relative-logits patch emits, a transposed [batch, q_len, heads, rel_extent].
+            position_bias = torch.nn.functional.pad(position_bias.transpose(1, 2), (0, 0, 0, 0, 0, padding)).transpose(
+                1, 2
+            )
+        else:
+            # The compiled graph guards on strides, and the layers hand over transposed views and copies alike.
+            query, key, value = query.contiguous(), key.contiguous(), value.contiguous()
     records_grad = torch.is_grad_enabled() and any(t.requires_grad for t in (query, key, value, position_bias))
     if records_grad:
         # A frozen input joins as a detached leaf, so the graph never depends on which projections train.
         query, key, value, position_bias = (
             t if t.requires_grad else t.detach().requires_grad_() for t in (query, key, value, position_bias)
         )
-    outputs, normalizers = [], []
-    with torch.set_grad_enabled(records_grad), torch.autocast(query.device.type, enabled=False):
-        for row, block_mask in enumerate(block_masks):
-            out, aux = _compiled_flex(
-                query[row : row + 1],
-                key[row : row + 1],
-                value[row : row + 1],
-                score_mod=_relative_score_mod(position_bias[row : row + 1]),
-                block_mask=block_mask,
+    if use_batched:
+        with torch.set_grad_enabled(records_grad), torch.autocast(query.device.type, enabled=False):
+            out, aux = _compiled_flex_batched(
+                query,
+                key,
+                value,
+                score_mod=_relative_score_mod(position_bias),
+                block_mask=shared_mask,
                 scale=scaling,
                 enable_gqa=key.shape[1] != query.shape[1],
                 return_aux=AuxRequest(lse=True),
                 kernel_options=None if query.dtype == torch.float32 else _KERNEL_OPTIONS,
             )
-            outputs.append(out)
-            normalizers.append(aux.lse)
-    out = torch.cat(outputs)[:, :, :length]
-    lse = torch.cat(normalizers)[:, :, :length]
+        lse = aux.lse
+    else:
+        outputs, normalizers = [], []
+        with torch.set_grad_enabled(records_grad), torch.autocast(query.device.type, enabled=False):
+            for row, block_mask in enumerate(block_masks):
+                out, aux = _compiled_flex(
+                    query[row : row + 1],
+                    key[row : row + 1],
+                    value[row : row + 1],
+                    score_mod=_relative_score_mod(position_bias[row : row + 1]),
+                    block_mask=block_mask,
+                    scale=scaling,
+                    enable_gqa=key.shape[1] != query.shape[1],
+                    return_aux=AuxRequest(lse=True),
+                    kernel_options=None if query.dtype == torch.float32 else _KERNEL_OPTIONS,
+                )
+                outputs.append(out)
+                normalizers.append(aux.lse)
+        out = torch.cat(outputs)[:, :, :length]
+        lse = torch.cat(normalizers)[:, :, :length]
     # A query with no key in reach has lse -inf, so a zero share: it attends to the sink alone, as on the eager path.
+    if query.is_cuda and query.shape[-1] <= 512:
+        return fused_sink_scale_transpose(out, lse, sinks), None
     sink_share = torch.sigmoid(lse - sinks.squeeze(-1).float())
     out = (out.float() * sink_share.unsqueeze(-1)).to(query.dtype)
     return out.transpose(1, 2).contiguous(), None
@@ -292,6 +362,21 @@ def warm_inkling2_relative_flex_kernels(
             )
             if records_grad:
                 out.sum().backward()
+            if device.type == "cuda":
+                unpacked_pos = torch.arange(seq, device=device).unsqueeze(0)
+                out_b, _ = inkling2_relative_flex_attention(
+                    None,
+                    zeros(2, call.heads, seq, call.head_dim),
+                    zeros(2, call.kv_heads, seq, call.head_dim),
+                    zeros(2, call.kv_heads, seq, call.head_dim),
+                    None,
+                    call.scaling,
+                    position_bias=zeros(2, seq, call.heads, call.extent).transpose(1, 2),
+                    sinks=zeros(2, call.heads, seq, 1),
+                    position_ids=unpacked_pos,
+                )
+                if records_grad:
+                    out_b.sum().backward()
     logger.info(
         f"Compiled the {INKLING2_RELATIVE_FLEX} FlexAttention kernels of {len(calls)} call(s) (training and "
         "forward-only)"

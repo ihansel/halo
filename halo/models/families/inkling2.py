@@ -17,10 +17,13 @@ from transformers.modeling_outputs import CausalLMOutputWithPast
 
 from halo.kernels.inkling2_kernels import (
     fused_block_attention_residual,
+    fused_dynamic_short_conv,
     fused_inkling2_softcapped_swiglu,
     fused_inkling2_striped_ce_loss,
     fused_message_gate_blend,
+    fused_message_gate_blend_packed,
     fused_message_gate_norm_cat,
+    fused_short_conv,
 )
 from halo.models.attention.inkling2_relative_flex import INKLING2_RELATIVE_FLEX
 from halo.models.gradient_checkpointing import patch_layer_forward
@@ -118,6 +121,40 @@ def _gate_projection(linear: nn.Module, inputs: torch.Tensor) -> torch.Tensor:
     return linear(inputs.to(linear.weight.dtype)).float()
 
 
+def _fused_fg_linear(self, gate_hidden: torch.Tensor) -> torch.Tensor | None:
+    """Combine ``forget_gate_proj`` + ``message_gate_proj`` into one ``F.linear`` when both are plain ``nn.Linear``."""
+    fp, mp = self.forget_gate_proj, self.message_gate_proj
+    if type(fp) is not nn.Linear or type(mp) is not nn.Linear:
+        return None
+    wf, wm = fp.weight, mp.weight
+    if wf.dtype != wm.dtype or (fp.bias is None) != (mp.bias is None):
+        return None
+    bf, bm = fp.bias, mp.bias
+    inp = gate_hidden.to(wf.dtype)
+    if not (wf.requires_grad or wm.requires_grad or (bf is not None and (bf.requires_grad or bm.requires_grad))):
+        key = (
+            wf.data_ptr(),
+            wf._version,
+            wm.data_ptr(),
+            wm._version,
+            bf.data_ptr() if bf is not None else 0,
+            bf._version if bf is not None else 0,
+            bm.data_ptr() if bm is not None else 0,
+            bm._version if bm is not None else 0,
+        )
+        cached = getattr(self, "_fg_cat_cache", None)
+        if cached is not None and cached[0] == key:
+            w_cat, b_cat = cached[1], cached[2]
+        else:
+            w_cat = torch.cat((wf, wm), dim=0)
+            b_cat = torch.cat((bf, bm), dim=0) if bf is not None else None
+            self._fg_cat_cache = (key, w_cat, b_cat)
+    else:
+        w_cat = torch.cat((wf, wm), dim=0)
+        b_cat = torch.cat((bf, bm), dim=0) if bf is not None else None
+    return F.linear(inp, w_cat, b_cat)
+
+
 def _message_gate_forward(self, hidden_states: torch.Tensor, message: torch.Tensor) -> torch.Tensor:
     """Inkling-2-Mini's ``(1 - forget) * hidden + gain * message``, fused in Triton on CUDA."""
     if hidden_states.is_cuda:
@@ -125,6 +162,9 @@ def _message_gate_forward(self, hidden_states: torch.Tensor, message: torch.Tens
             hidden_states, message, eps=_norm_eps(self.norm), out_dtype=self.down_proj.weight.dtype
         )
         gate_hidden = self.down_proj(gate_in)
+        fg_logits = _fused_fg_linear(self, gate_hidden)
+        if fg_logits is not None:
+            return fused_message_gate_blend_packed(hidden_states, message, fg_logits)
         f_logits = self.forget_gate_proj(gate_hidden.to(self.forget_gate_proj.weight.dtype))
         m_logits = self.message_gate_proj(gate_hidden.to(self.message_gate_proj.weight.dtype))
         return fused_message_gate_blend(hidden_states, message, f_logits, m_logits)
@@ -336,13 +376,41 @@ def _layer_crossing_taps(convolution, hidden_states: torch.Tensor) -> tuple[tupl
     return taps
 
 
+_ALL_VALID_MASK_ATTR = "_inkling2_conv_mask_all_valid"
+
+
+def _conv_mask_is_noop(conv_mask: torch.Tensor | None) -> bool:
+    if conv_mask is None:
+        return True
+    cached = getattr(conv_mask, _ALL_VALID_MASK_ATTR, None)
+    if cached is None:
+        cached = bool(conv_mask.bool().all())
+        setattr(conv_mask, _ALL_VALID_MASK_ATTR, cached)
+    return cached
+
+
 def _short_convolution_forward(upstream):
-    """On a packed row, the upstream convolution less the taps that reach into the previous document; a row holding
-    one document runs the upstream forward."""
+    """Fused zero-transpose Triton short convolution on CUDA (packed & unpacked); CPU/cache/masked fallback."""
 
     @takes_legacy_cache_names
     def forward(self, hidden_states, dynamic_input=None, cache=None, conv_mask=None, cache_offset=0, **kwargs):
         taps = () if cache is not None else _layer_crossing_taps(self, hidden_states)
+        kernel_size = self.conv_kernel_size
+        if (
+            cache is None
+            and _conv_mask_is_noop(conv_mask)
+            and hidden_states.is_cuda
+            and type(self.conv1d) is nn.Conv1d
+            and (kernel_size <= 4 or not self.conv1d.weight.requires_grad)
+        ):
+            positions = self.document_positions[0] if taps else None
+            return fused_short_conv(
+                hidden_states,
+                self.conv1d.weight,
+                self.conv1d.bias,
+                kernel_size=kernel_size,
+                positions=positions,
+            )
         if not taps:
             return upstream(
                 self,
@@ -360,21 +428,39 @@ def _short_convolution_forward(upstream):
         out = inkling2_modeling.causal_conv1d_fn(context, weight, self.conv1d.bias)
         # Output t sums weight[:, K - 1 - lag] * x[t - lag]; remove the terms whose source token is another document's.
         for lag, tokens in taps:
-            leaked = weight[:, self.conv_kernel_size - 1 - lag, None] * context[0][:, tokens - lag]
+            leaked = weight[:, kernel_size - 1 - lag, None] * context[0][:, tokens - lag]
             out = out.index_add(-1, tokens, -leaked.to(out.dtype).unsqueeze(0))
-        out = (out.transpose(1, 2) + residual) / math.sqrt(self.conv_kernel_size + 1)
+        out = (out.transpose(1, 2) + residual) / math.sqrt(kernel_size + 1)
         return out.to(input_dtype)
 
     return forward
 
 
 def _dynamic_short_convolution_forward(upstream):
-    """On a packed row, the upstream convolution with each tap's weight zeroed where it reaches into the previous
-    document; a row holding one document runs the upstream forward."""
+    """Fused zero-unfold Triton dynamic short convolution on CUDA (packed & unpacked); CPU/cache/masked fallback."""
 
     @takes_legacy_cache_names
     def forward(self, hidden_states, dynamic_input, cache=None, conv_mask=None, cache_offset=0, **kwargs):
         taps = () if cache is not None else _layer_crossing_taps(self, hidden_states)
+        kernel_size = self.conv_kernel_size
+        head_dim = hidden_states.shape[-1] // self.num_heads
+        if (
+            cache is None
+            and _conv_mask_is_noop(conv_mask)
+            and hidden_states.is_cuda
+            and head_dim <= 512
+            and (kernel_size <= 4 or not self.static_weight.requires_grad)
+        ):
+            dynamic_weights = self.weight_proj(dynamic_input)
+            positions = self.document_positions[0] if taps else None
+            return fused_dynamic_short_conv(
+                hidden_states,
+                dynamic_weights,
+                self.static_weight,
+                num_heads=self.num_heads,
+                kernel_size=kernel_size,
+                positions=positions,
+            )
         if not taps:
             return upstream(
                 self,
@@ -385,7 +471,6 @@ def _dynamic_short_convolution_forward(upstream):
                 cache_offset=cache_offset,
                 **kwargs,
             )
-        kernel_size = self.conv_kernel_size
         input_dtype = hidden_states.dtype
         batch_size, seq_len, hidden_size = hidden_states.shape
         dynamic_weights = self.weight_proj(dynamic_input).float()
@@ -405,6 +490,47 @@ def _dynamic_short_convolution_forward(upstream):
         return ((out + residual) / math.sqrt(2 * kernel_size + 1)).to(input_dtype)
 
     return forward
+
+
+_GPU_TOTAL_MEM_CACHE: dict[int, int] = {}
+
+
+def _should_skip_gc(args: tuple, kwargs: dict) -> bool:
+    """Skip gradient checkpointing on single-GPU CUDA layers while ample live VRAM headroom remains."""
+    if not torch.is_grad_enabled():
+        return False
+    if torch.distributed.is_available() and torch.distributed.is_initialized() and torch.distributed.get_world_size() > 1:
+        return False
+    hidden = args[0] if args else kwargs.get("hidden_states")
+    if not isinstance(hidden, torch.Tensor) or not hidden.is_cuda or hidden.dim() < 2:
+        return False
+    dev_idx = hidden.device.index
+    total = _GPU_TOTAL_MEM_CACHE.get(dev_idx)
+    if total is None:
+        total = int(torch.cuda.get_device_properties(dev_idx).total_memory)
+        _GPU_TOTAL_MEM_CACHE[dev_idx] = total
+    tokens = int(hidden.shape[0] * hidden.shape[1])
+    usable = int(total * 0.84)
+    needed = torch.cuda.memory_allocated(dev_idx) + tokens * 450_000 + tokens * 2_200_000 + (32 << 30)
+    return needed < usable
+
+
+def _wrap_selective_gc(layer_cls: type) -> None:
+    """Toggle ``self.gradient_checkpointing`` around ``__call__`` so ``layer_cls.forward`` stays
+    ``GradientCheckpointingLayer``'s outermost checkpoint wrapper."""
+    orig_call = layer_cls.__call__
+
+    @functools.wraps(orig_call)
+    def __call__(self, *args, **kwargs):
+        if self.gradient_checkpointing and self.training and _should_skip_gc(args, kwargs):
+            self.gradient_checkpointing = False
+            try:
+                return orig_call(self, *args, **kwargs)
+            finally:
+                self.gradient_checkpointing = True
+        return orig_call(self, *args, **kwargs)
+
+    layer_cls.__call__ = __call__
 
 
 _CONVOLUTION_PARAMETERS = ("self", "hidden_states", "dynamic_input", "cache", "conv_mask", "cache_offset", "kwargs")
@@ -466,6 +592,7 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
     for name in decoder_layers:
         layer = cls(name)
         patch_layer_forward(layer, _decoder_layer_forward(layer.forward))
+        _wrap_selective_gc(layer)
 
 
 def apply_inkling2_patches() -> None:
