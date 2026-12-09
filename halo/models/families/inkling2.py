@@ -23,6 +23,8 @@ from halo.kernels.inkling2_kernels import (
     fused_message_gate_blend,
     fused_message_gate_blend_packed,
     fused_message_gate_norm_cat,
+    fused_moe_permute,
+    fused_moe_unpermute_combine,
     fused_short_conv,
 )
 from halo.models.attention.inkling2_relative_flex import INKLING2_RELATIVE_FLEX
@@ -121,6 +123,94 @@ def _gate_projection(linear: nn.Module, inputs: torch.Tensor) -> torch.Tensor:
     return linear(inputs.to(linear.weight.dtype)).float()
 
 
+def _experts_forward(upstream):
+    """Fused zero-atomic permute + ``torch._grouped_mm`` + weighted unpermute-combine for frozen BF16/FP16 experts."""
+
+    @functools.wraps(upstream)
+    def forward(
+        self, hidden_states: torch.Tensor, top_k_index: torch.Tensor, top_k_weights: torch.Tensor
+    ) -> torch.Tensor:
+        cfg = getattr(self, "config", None)
+        if (
+            hidden_states.is_cuda
+            and hidden_states.dim() == 2
+            and hidden_states.shape[0] > 0
+            and hidden_states.dtype in (torch.bfloat16, torch.float16)
+            and (cfg is None or getattr(cfg, "_experts_implementation", None) != "eager")
+            and hasattr(self, "gate_up_proj")
+            and hasattr(self, "down_proj")
+            and hasattr(self, "_apply_gate")
+            and self.gate_up_proj.is_cuda
+            and self.down_proj.is_cuda
+            and self.gate_up_proj.dim() == 3
+            and self.down_proj.dim() == 3
+            and self.gate_up_proj.dtype == hidden_states.dtype
+            and self.down_proj.dtype == hidden_states.dtype
+            and not self.gate_up_proj.requires_grad
+            and not self.down_proj.requires_grad
+            and top_k_index.dim() == 2
+            and 1 <= top_k_index.shape[1] <= 16
+            and hidden_states.shape[1] % 8 == 0
+            and self.gate_up_proj.shape[1] % 16 == 0
+            and self.gate_up_proj.shape[0] == self.num_experts
+            and self.down_proj.shape[0] == self.num_experts
+        ):
+            top_k = int(top_k_index.shape[1])
+            with torch.no_grad():
+                sorted_e, perm = torch.sort(top_k_index.reshape(-1))
+                offs = torch.bincount(sorted_e, minlength=self.num_experts).cumsum(0, dtype=torch.int32)
+                perm32 = perm.to(torch.int32)
+                inv_perm32 = torch.empty_like(perm32)
+                inv_perm32.scatter_(0, perm, torch.arange(perm.numel(), device=perm.device, dtype=torch.int32))
+            permuted = fused_moe_permute(hidden_states, perm32, inv_perm32, top_k)
+            gate_up = torch._grouped_mm(permuted, self.gate_up_proj.transpose(-2, -1), offs=offs)
+            activated = self._apply_gate(gate_up)
+            expert_out = torch._grouped_mm(activated, self.down_proj.transpose(-2, -1), offs=offs)
+            return fused_moe_unpermute_combine(expert_out, top_k_weights, inv_perm32, top_k)
+        return upstream(self, hidden_states, top_k_index, top_k_weights)
+
+    return forward
+
+
+def _message_gate_frozen_bf16_weights(self):
+    """Cache BF16 down_proj and concatenated (forget, message) weights when all three MessageGate linears are frozen."""
+    dp, fp, mp = self.down_proj, self.forget_gate_proj, self.message_gate_proj
+    if type(dp) is not nn.Linear or type(fp) is not nn.Linear or type(mp) is not nn.Linear:
+        return None
+    wd, wf, wm = dp.weight, fp.weight, mp.weight
+    bd, bf, bm = dp.bias, fp.bias, mp.bias
+    if wd.requires_grad or wf.requires_grad or wm.requires_grad:
+        return None
+    if (bd is not None and bd.requires_grad) or (bf is not None and bf.requires_grad) or (bm is not None and bm.requires_grad):
+        return None
+    if (bf is None) != (bm is None):
+        return None
+    key = (
+        wd.data_ptr(),
+        wd._version,
+        wf.data_ptr(),
+        wf._version,
+        wm.data_ptr(),
+        wm._version,
+        bd.data_ptr() if bd is not None else 0,
+        bd._version if bd is not None else 0,
+        bf.data_ptr() if bf is not None else 0,
+        bf._version if bf is not None else 0,
+        bm.data_ptr() if bm is not None else 0,
+        bm._version if bm is not None else 0,
+    )
+    cached = getattr(self, "_mg_bf16_cache", None)
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    w_d = wd.to(torch.bfloat16)
+    b_d = bd.to(torch.bfloat16) if bd is not None else None
+    w_fg = torch.cat((wf, wm), dim=0).to(torch.bfloat16)
+    b_fg = torch.cat((bf, bm), dim=0).to(torch.bfloat16) if bf is not None else None
+    packed = (w_d, b_d, w_fg, b_fg)
+    self._mg_bf16_cache = (key, packed)
+    return packed
+
+
 def _fused_fg_linear(self, gate_hidden: torch.Tensor) -> torch.Tensor | None:
     """Combine ``forget_gate_proj`` + ``message_gate_proj`` into one ``F.linear`` when both are plain ``nn.Linear``."""
     fp, mp = self.forget_gate_proj, self.message_gate_proj
@@ -158,6 +248,15 @@ def _fused_fg_linear(self, gate_hidden: torch.Tensor) -> torch.Tensor | None:
 def _message_gate_forward(self, hidden_states: torch.Tensor, message: torch.Tensor) -> torch.Tensor:
     """Inkling-2-Mini's ``(1 - forget) * hidden + gain * message``, fused in Triton on CUDA."""
     if hidden_states.is_cuda:
+        bf16_packed = _message_gate_frozen_bf16_weights(self)
+        if bf16_packed is not None:
+            w_d, b_d, w_fg, b_fg = bf16_packed
+            gate_in = fused_message_gate_norm_cat(
+                hidden_states, message, eps=_norm_eps(self.norm), out_dtype=torch.bfloat16
+            )
+            gate_hidden = F.linear(gate_in, w_d, b_d)
+            fg_logits = F.linear(gate_hidden, w_fg, b_fg)
+            return fused_message_gate_blend_packed(hidden_states, message, fg_logits)
         gate_in = fused_message_gate_norm_cat(
             hidden_states, message, eps=_norm_eps(self.norm), out_dtype=self.down_proj.weight.dtype
         )
@@ -389,6 +488,18 @@ def _conv_mask_is_noop(conv_mask: torch.Tensor | None) -> bool:
     return cached
 
 
+def _cached_short_conv_w_flip(module: nn.Module, weight: torch.Tensor, kernel_size: int) -> torch.Tensor | None:
+    if weight.requires_grad:
+        return None
+    key = (weight.data_ptr(), weight._version, kernel_size)
+    cached = getattr(module, "_sconv_w_flip_cache", None)
+    if cached is not None and cached[0] == key:
+        return cached[1]
+    w_flip = weight.reshape(weight.shape[0], kernel_size).float().t().flip(0).contiguous()
+    module._sconv_w_flip_cache = (key, w_flip)
+    return w_flip
+
+
 def _short_convolution_forward(upstream):
     """Fused zero-transpose Triton short convolution on CUDA (packed & unpacked); CPU/cache/masked fallback."""
 
@@ -404,12 +515,14 @@ def _short_convolution_forward(upstream):
             and (kernel_size <= 4 or not self.conv1d.weight.requires_grad)
         ):
             positions = self.document_positions[0] if taps else None
+            w_flip_cached = _cached_short_conv_w_flip(self, self.conv1d.weight, kernel_size)
             return fused_short_conv(
                 hidden_states,
                 self.conv1d.weight,
                 self.conv1d.bias,
                 kernel_size=kernel_size,
                 positions=positions,
+                w_flip_cached=w_flip_cached,
             )
         if not taps:
             return upstream(
@@ -510,8 +623,8 @@ def _should_skip_gc(args: tuple, kwargs: dict) -> bool:
         total = int(torch.cuda.get_device_properties(dev_idx).total_memory)
         _GPU_TOTAL_MEM_CACHE[dev_idx] = total
     tokens = int(hidden.shape[0] * hidden.shape[1])
-    usable = int(total * 0.84)
-    needed = torch.cuda.memory_allocated(dev_idx) + tokens * 450_000 + tokens * 2_200_000 + (32 << 30)
+    usable = int(total * 0.90)
+    needed = torch.cuda.memory_allocated(dev_idx) + tokens * 380_000 + tokens * 1_550_000 + (20 << 30)
     return needed < usable
 
 
@@ -578,6 +691,9 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
     if hasattr(modeling, f"{prefix}SoftcappedSwiGLU"):
         swiglu_cls = cls("SoftcappedSwiGLU")
         patch_layer_forward(swiglu_cls, _softcapped_swiglu_forward(swiglu_cls.forward))
+    if hasattr(modeling, f"{prefix}Experts"):
+        experts_cls = cls("Experts")
+        patch_layer_forward(experts_cls, _experts_forward(experts_cls.forward))
     for lm_name in ("ForCausalLM", "ForConditionalGeneration"):
         if hasattr(modeling, f"{prefix}{lm_name}"):
             lm_cls = cls(lm_name)

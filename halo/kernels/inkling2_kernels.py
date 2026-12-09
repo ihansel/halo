@@ -7,6 +7,7 @@ Eliminates eager FP32 materializations and kernel-launch overhead across:
   4. Striped BF16 Softcap + Vocab-Cut Fused Linear Cross-Entropy (active-token filtered, skips dW when frozen)
   5. FlexAttention Sink-Scale + Transpose (eliminates 6 eager kernels and FP32 save)
   6. Zero-Unfold Dynamic Short Convolution & Zero-Transpose Static Short Convolution (packed & unpacked)
+  7. Zero-Atomic MoE Permute-Gather & Weighted Unpermute-Combine (eliminates index / index_put_ / FP32 mul)
 """
 
 from __future__ import annotations
@@ -1691,11 +1692,15 @@ class _FusedShortConv(torch.autograd.Function):
         bias: torch.Tensor | None,
         positions: torch.Tensor | None,
         kernel_size: int,
+        w_flip_cached: torch.Tensor | None = None,
     ) -> torch.Tensor:
         B, S, H = hidden_states.shape
         x_c = hidden_states.contiguous()
         # Conv1d weight is [H, 1, K] with weight[:, 0, K - 1 - lag] multiplying x[t - lag].
-        w_flip = weight.reshape(H, kernel_size).float().t().flip(0).contiguous()
+        if w_flip_cached is not None:
+            w_flip = w_flip_cached
+        else:
+            w_flip = weight.reshape(H, kernel_size).float().t().flip(0).contiguous()
         has_bias = bias is not None
         bias_c = bias.contiguous() if has_bias else x_c
         has_pos = positions is not None
@@ -1798,7 +1803,7 @@ class _FusedShortConv(torch.autograd.Function):
             if need_db:
                 db = db_part.sum(dim=0).to(b_dtype)
 
-        return dx, dw, db, None, None
+        return dx, dw, db, None, None, None
 
 
 def fused_short_conv(
@@ -1808,6 +1813,202 @@ def fused_short_conv(
     *,
     kernel_size: int,
     positions: torch.Tensor | None = None,
+    w_flip_cached: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Zero-transpose fused Triton ``ShortConvolution`` for packed or unpacked sequences."""
-    return _FusedShortConv.apply(hidden_states, weight, bias, positions, kernel_size)
+    return _FusedShortConv.apply(hidden_states, weight, bias, positions, kernel_size, w_flip_cached)
+
+
+# =============================================================================
+# 9. Zero-Atomic MoE Permute-Gather & Weighted Unpermute-Combine (OPT-11)
+# =============================================================================
+
+
+@triton.jit(do_not_specialize=["n_slots"])
+def _moe_permute_fwd_kernel(
+    x_ptr,     # [T, H]
+    perm_ptr,  # [T*K] int32: sorted slot s -> flat idx (t * K + k)
+    out_ptr,   # [T*K, H]
+    n_slots,
+    H: tl.constexpr,
+    TOP_K: tl.constexpr,
+    BLOCK_H: tl.constexpr,
+):
+    s = tl.program_id(0).to(tl.int64)
+    hs = tl.program_id(1) * BLOCK_H + tl.arange(0, BLOCK_H)
+    mask = hs < H
+    t = tl.load(perm_ptr + s).to(tl.int64) // TOP_K
+    v = tl.load(x_ptr + t * H + hs, mask=mask, other=0.0)
+    tl.store(out_ptr + s * H + hs, v, mask=mask)
+
+
+@triton.jit(do_not_specialize=["n_tokens"])
+def _moe_permute_bwd_kernel(
+    dperm_ptr,     # [T*K, H]
+    inv_perm_ptr,  # [T, K] int32: (t, k) -> sorted slot s
+    dx_ptr,        # [T, H]
+    n_tokens,
+    H: tl.constexpr,
+    TOP_K: tl.constexpr,
+    BLOCK_H: tl.constexpr,
+):
+    """Gather-style backward: sums each token's TOP_K expert gradients with ZERO atomic adds."""
+    t = tl.program_id(0).to(tl.int64)
+    hs = tl.program_id(1) * BLOCK_H + tl.arange(0, BLOCK_H)
+    mask = hs < H
+    acc = tl.zeros((BLOCK_H,), dtype=tl.float32)
+    for k in tl.static_range(TOP_K):
+        s = tl.load(inv_perm_ptr + t * TOP_K + k).to(tl.int64)
+        acc += tl.load(dperm_ptr + s * H + hs, mask=mask, other=0.0).to(tl.float32)
+    tl.store(dx_ptr + t * H + hs, acc, mask=mask)
+
+
+class _FusedMoEPermute(torch.autograd.Function):
+    @staticmethod
+    def forward(
+        ctx, hidden_states: torch.Tensor, perm32: torch.Tensor, inv_perm32: torch.Tensor, top_k: int
+    ) -> torch.Tensor:
+        T, H = hidden_states.shape
+        n_slots = T * top_k
+        x_c = hidden_states.contiguous()
+        out = torch.empty((n_slots, H), device=x_c.device, dtype=x_c.dtype)
+        if n_slots > 0:
+            block_h = 256 if (H % 256 == 0) else 128
+            _moe_permute_fwd_kernel[(n_slots, triton.cdiv(H, block_h))](
+                x_c, perm32, out, n_slots, H=H, TOP_K=top_k, BLOCK_H=block_h, num_warps=4
+            )
+        ctx.save_for_backward(inv_perm32)
+        ctx.meta = (T, H, top_k)
+        return out
+
+    @staticmethod
+    def backward(ctx, grad_out: torch.Tensor):
+        (inv_perm32,) = ctx.saved_tensors
+        T, H, top_k = ctx.meta
+        do_c = grad_out.contiguous()
+        dx = torch.empty((T, H), device=do_c.device, dtype=do_c.dtype)
+        if T > 0:
+            block_h = 256 if (H % 256 == 0) else 128
+            _moe_permute_bwd_kernel[(T, triton.cdiv(H, block_h))](
+                do_c, inv_perm32, dx, T, H=H, TOP_K=top_k, BLOCK_H=block_h, num_warps=4
+            )
+        return dx, None, None, None
+
+
+@triton.jit(do_not_specialize=["n_tokens"])
+def _moe_combine_fwd_kernel(
+    exp_ptr,       # [T*K, H]
+    weights_ptr,   # [T, K]
+    inv_perm_ptr,  # [T, K] int32
+    out_ptr,       # [T, H]
+    n_tokens,
+    H: tl.constexpr,
+    TOP_K: tl.constexpr,
+    BLOCK_H: tl.constexpr,
+):
+    """Exact FP32 weighted gather-sum over TOP_K experts per token: zero atomics, zero FP32 temp buffer."""
+    t = tl.program_id(0).to(tl.int64)
+    hs = tl.program_id(1) * BLOCK_H + tl.arange(0, BLOCK_H)
+    mask = hs < H
+    acc = tl.zeros((BLOCK_H,), dtype=tl.float32)
+    for k in tl.static_range(TOP_K):
+        s = tl.load(inv_perm_ptr + t * TOP_K + k).to(tl.int64)
+        w = tl.load(weights_ptr + t * TOP_K + k).to(tl.float32)
+        v = tl.load(exp_ptr + s * H + hs, mask=mask, other=0.0).to(tl.float32)
+        acc += w * v
+    tl.store(out_ptr + t * H + hs, acc, mask=mask)
+
+
+@triton.jit(do_not_specialize=["n_slots"])
+def _moe_combine_bwd_kernel(
+    exp_ptr,       # [T*K, H]
+    weights_ptr,   # [T, K]
+    inv_perm_ptr,  # [T, K] int32
+    dout_ptr,      # [T, H]
+    dexp_ptr,      # [T*K, H]
+    dw_ptr,        # [T, K]
+    n_slots,
+    H: tl.constexpr,
+    TOP_K: tl.constexpr,
+    NEED_DW: tl.constexpr,
+    BLOCK_H: tl.constexpr,
+):
+    """Single-pass backward for (t, k): writes d_expert_out[s, :] and reduces d_weights[t, k] with zero atomics."""
+    tk = tl.program_id(0).to(tl.int64)
+    t = tk // TOP_K
+    s = tl.load(inv_perm_ptr + tk).to(tl.int64)
+    w = tl.load(weights_ptr + tk).to(tl.float32)
+    dot = 0.0
+    for h_start in tl.static_range(0, H, BLOCK_H):
+        hs = h_start + tl.arange(0, BLOCK_H)
+        mask = hs < H
+        dy = tl.load(dout_ptr + t * H + hs, mask=mask, other=0.0).to(tl.float32)
+        tl.store(dexp_ptr + s * H + hs, dy * w, mask=mask)
+        if NEED_DW:
+            v = tl.load(exp_ptr + s * H + hs, mask=mask, other=0.0).to(tl.float32)
+            dot += tl.sum(dy * v, axis=0)
+    if NEED_DW:
+        tl.store(dw_ptr + tk, dot)
+
+
+class _FusedMoEUnpermuteCombine(torch.autograd.Function):
+    @staticmethod
+    def forward(
+        ctx,
+        expert_out: torch.Tensor,
+        top_k_weights: torch.Tensor,
+        inv_perm32: torch.Tensor,
+        top_k: int,
+    ) -> torch.Tensor:
+        T = top_k_weights.shape[0]
+        H = expert_out.shape[1]
+        exp_c = expert_out.contiguous()
+        w_c = top_k_weights.contiguous()
+        out = torch.empty((T, H), device=exp_c.device, dtype=exp_c.dtype)
+        if T > 0:
+            block_h = 256 if (H % 256 == 0) else 128
+            _moe_combine_fwd_kernel[(T, triton.cdiv(H, block_h))](
+                exp_c, w_c, inv_perm32, out, T, H=H, TOP_K=top_k, BLOCK_H=block_h, num_warps=4
+            )
+        ctx.save_for_backward(exp_c, w_c, inv_perm32)
+        ctx.meta = (T, H, top_k)
+        return out
+
+    @staticmethod
+    def backward(ctx, grad_out: torch.Tensor):
+        exp_c, w_c, inv_perm32 = ctx.saved_tensors
+        T, H, top_k = ctx.meta
+        n_slots = T * top_k
+        do_c = grad_out.contiguous()
+        dexp = torch.empty_like(exp_c)
+        need_dw = ctx.needs_input_grad[1]
+        dw = torch.empty_like(w_c) if need_dw else w_c
+        if n_slots > 0:
+            block_h = 512 if H >= 512 else triton.next_power_of_2(H)
+            _moe_combine_bwd_kernel[(n_slots,)](
+                exp_c,
+                w_c,
+                inv_perm32,
+                do_c,
+                dexp,
+                dw,
+                n_slots,
+                H=H,
+                TOP_K=top_k,
+                NEED_DW=need_dw,
+                BLOCK_H=block_h,
+                num_warps=4,
+            )
+        return dexp, (dw if need_dw else None), None, None
+
+
+def fused_moe_permute(
+    hidden_states: torch.Tensor, perm32: torch.Tensor, inv_perm32: torch.Tensor, top_k: int
+) -> torch.Tensor:
+    return _FusedMoEPermute.apply(hidden_states, perm32, inv_perm32, top_k)
+
+
+def fused_moe_unpermute_combine(
+    expert_out: torch.Tensor, top_k_weights: torch.Tensor, inv_perm32: torch.Tensor, top_k: int
+) -> torch.Tensor:
+    return _FusedMoEUnpermuteCombine.apply(expert_out, top_k_weights, inv_perm32, top_k)
