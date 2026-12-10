@@ -25,9 +25,63 @@ import triton
 import triton.language as tl
 
 try:
+    import cutlass as _cutlass
+    import cutlass.cute as _cute
     from flash_attn.cute import flash_attn_func as _fa4_flash_attn_func
+    from flash_attn.cute import utils as _fa4_utils
+    from flash_attn.cute.interface import _flash_attn_bwd as _fa4_bwd
+    from flash_attn.cute.interface import _flash_attn_fwd as _fa4_fwd
 except Exception:
+    _cutlass = None
+    _cute = None
     _fa4_flash_attn_func = None
+    _fa4_utils = None
+    _fa4_fwd = None
+    _fa4_bwd = None
+
+_SM100_CAP_CACHE: dict[int, bool] = {}
+
+
+def _is_sm100_cuda(device: torch.device) -> bool:
+    if device.type != "cuda" or _fa4_fwd is None or _fa4_bwd is None or _cute is None:
+        return False
+    idx = device.index if device.index is not None else torch.cuda.current_device()
+    cached = _SM100_CAP_CACHE.get(idx)
+    if cached is None:
+        major, _ = torch.cuda.get_device_capability(idx)
+        cached = major in (10, 11)
+        _SM100_CAP_CACHE[idx] = cached
+    return cached
+
+
+if _cute is not None:
+
+    @_cute.jit
+    def _sm100_rel_bias_score_mod(tSrS_ssa, b_idx, h_idx, q_idx, kv_idx, seqlen_info, aux_tensors):
+        """Branchless SM100 score_mod reading coalesced ``pb_bhq[B, H, Q, 1024]``; out-of-window scores are masked to -inf right after."""
+        pb = aux_tensors[0]
+        b, h, q, kv = b_idx[0], h_idx[0], q_idx[0], kv_idx[0]
+        col = (_cutlass.Int32(1023) - q + kv) & _cutlass.Int32(1023)
+        bias = _cutlass.Float32(pb[b, h, q, col])
+        return tSrS_ssa + _fa4_utils.scalar_to_ssa(bias, _cutlass.Float32).broadcast_to((1,))
+
+    @_cute.jit
+    def _sm100_rel_bias_score_mod_bwd(grad_ssa, score_ssa, b_idx, h_idx, q_idx, kv_idx, seqlen_info, aux_tensors):
+        """Zero-atomic SM100 score_mod_bwd storing coalesced ``dpb_bhq[B, H, Q, 1024]``."""
+        dpb = aux_tensors[1]
+        b, h, q, kv = b_idx[0], h_idx[0], q_idx[0], kv_idx[0]
+        col = _cutlass.Int32(1023) - q + kv
+        if (col >= _cutlass.Int32(0)) & (col < _cutlass.Int32(1024)):
+            dpb[b, h, q, col] = dpb.element_type(grad_ssa[0])
+        return grad_ssa
+
+    @_cute.jit
+    def _sm100_noop_score_mod_bwd(grad_ssa, score_ssa, b_idx, h_idx, q_idx, kv_idx, seqlen_info, aux_tensors):
+        return grad_ssa
+else:
+    _sm100_rel_bias_score_mod = None
+    _sm100_rel_bias_score_mod_bwd = None
+    _sm100_noop_score_mod_bwd = None
 
 _LOG2E: float = 1.4426950408889634
 _TL_LOG2E = tl.constexpr(1.4426950408889634)
@@ -780,6 +834,262 @@ class _FusedInkling2FlashRelAttn(torch.autograd.Function):
         )
 
 
+@triton.jit
+def _fused_sink_bqhd_fwd_kernel(
+    o_raw_ptr,
+    lse_raw_ptr,
+    sinks_ptr,
+    o_sunk_ptr,
+    lse_sunk_ptr,
+    stride_sb,
+    stride_sh,
+    stride_sq,
+    Q,
+    H: tl.constexpr,
+    D: tl.constexpr,
+    WRITE_LSE: tl.constexpr,
+):
+    bq = tl.program_id(0).to(tl.int64)
+    h = tl.program_id(1).to(tl.int64)
+    b = bq // Q
+    q = bq % Q
+    offs_d = tl.arange(0, D)
+
+    bhq_lse = (b * H + h) * Q + q
+    lse = tl.load(lse_raw_ptr + bhq_lse).to(tl.float32)
+    s = tl.load(sinks_ptr + b * stride_sb + h * stride_sh + q * stride_sq).to(tl.float32)
+    diff = lse - s
+    w = tl.sigmoid(diff)
+
+    row_off = (bq * H + h) * D + offs_d
+    o_val = tl.load(o_raw_ptr + row_off)
+    tl.store(o_sunk_ptr + row_off, (o_val.to(tl.float32) * w).to(o_val.dtype))
+
+    if WRITE_LSE:
+        m = tl.maximum(lse, s)
+        lse_sunk = m + tl.log(1.0 + tl.exp(-tl.abs(diff)))
+        tl.store(lse_sunk_ptr + bhq_lse, lse_sunk)
+
+
+@triton.jit
+def _fused_sink_bqhd_bwd_kernel(
+    o_raw_ptr,
+    do_sunk_ptr,
+    lse_raw_ptr,
+    sinks_ptr,
+    dlse_sunk_ptr,
+    do_raw_ptr,
+    dlse_raw_ptr,
+    dsinks_ptr,
+    stride_sb,
+    stride_sh,
+    stride_sq,
+    Q,
+    H: tl.constexpr,
+    D: tl.constexpr,
+    HAS_DLSE_SUNK: tl.constexpr,
+    NEED_DSINKS: tl.constexpr,
+):
+    bq = tl.program_id(0).to(tl.int64)
+    h = tl.program_id(1).to(tl.int64)
+    b = bq // Q
+    q = bq % Q
+    offs_d = tl.arange(0, D)
+
+    bhq_lse = (b * H + h) * Q + q
+    lse = tl.load(lse_raw_ptr + bhq_lse).to(tl.float32)
+    s = tl.load(sinks_ptr + b * stride_sb + h * stride_sh + q * stride_sq).to(tl.float32)
+    w = tl.sigmoid(lse - s)
+
+    row_off = (bq * H + h) * D + offs_d
+    o_val = tl.load(o_raw_ptr + row_off)
+    do_val = tl.load(do_sunk_ptr + row_off)
+    o_f = o_val.to(tl.float32)
+    do_f = do_val.to(tl.float32)
+    tl.store(do_raw_ptr + row_off, (do_f * w).to(do_val.dtype))
+
+    dot = tl.sum(do_f * o_f, axis=0)
+    d_delta = dot * w * (1.0 - w)
+    if HAS_DLSE_SUNK:
+        dlse_s = tl.load(dlse_sunk_ptr + bhq_lse).to(tl.float32)
+        dlse_r = d_delta + dlse_s * w
+        ds_val = -d_delta + dlse_s * (1.0 - w)
+    else:
+        dlse_r = d_delta
+        ds_val = -d_delta
+    tl.store(dlse_raw_ptr + bhq_lse, dlse_r)
+    if NEED_DSINKS:
+        tl.store(dsinks_ptr + bhq_lse, ds_val.to(dsinks_ptr.dtype.element_ty))
+
+
+class _FusedInkling2Sm100NearBand(torch.autograd.Function):
+    """OPT-29: Blackwell SM100 CuTe-DSL near-band (``0 <= q - k < 1024``) relative-bias attention with fused sinks.
+
+    Runs Q@K^T and P@V natively on SM100 2-CTA UMMA+TMA via ``flash_attn.cute._flash_attn_fwd/_bwd`` with a
+    branchless ``score_mod`` over coalesced ``pb_bhq[B, H, Q, 1024]`` and zero-atomic ``score_mod_bwd`` storing
+    ``dpb_bhq``, followed by a single-pass Triton sink epilogue and exact ``dlse`` backward.
+    """
+
+    @staticmethod
+    def forward(
+        ctx,
+        query: torch.Tensor,
+        key: torch.Tensor,
+        value: torch.Tensor,
+        rel_states: torch.Tensor,
+        proj: torch.Tensor,
+        sinks: torch.Tensor,
+        scaling: float,
+        return_lse: bool,
+    ):
+        B, H, Q, D = query.shape
+        qb = query.transpose(1, 2).contiguous()
+        kb = key.transpose(1, 2).contiguous()
+        vb = value.transpose(1, 2).contiguous()
+        r_bhq = rel_states.transpose(1, 2).contiguous()
+        p_rev = proj.flip(-1).contiguous()
+        s = sinks.squeeze(-1)
+
+        replay_scope = _active_replay_scope()
+        replayed = replay_scope.pop() if (replay_scope is not None and replay_scope.is_recompute) else None
+        if replayed is not None:
+            o_raw, lse_raw = replayed
+        else:
+            pb_bhq = torch.matmul(r_bhq, p_rev)  # [B, H, Q, 1024] transient
+            o_raw, lse_raw = _fa4_fwd(
+                qb,
+                kb,
+                vb,
+                softmax_scale=scaling,
+                causal=False,
+                window_size_left=1023,
+                window_size_right=0,
+                pack_gqa=True,
+                score_mod=_sm100_rel_bias_score_mod,
+                aux_tensors=[pb_bhq],
+                return_lse=True,
+            )[:2]
+            del pb_bhq
+            if replay_scope is not None and replay_scope.is_first_pass:
+                if _can_cache_attn_replay(o_raw, lse_raw):
+                    replay_scope.push((o_raw.detach(), lse_raw.detach()))
+                else:
+                    replay_scope.push(None)
+
+        o_sunk = torch.empty_like(o_raw)
+        lse_sunk = torch.empty_like(lse_raw) if return_lse else lse_raw
+        _fused_sink_bqhd_fwd_kernel[(B * Q, H)](
+            o_raw,
+            lse_raw,
+            s,
+            o_sunk,
+            lse_sunk,
+            s.stride(0),
+            s.stride(1),
+            s.stride(2),
+            Q,
+            H=H,
+            D=D,
+            WRITE_LSE=return_lse,
+            num_warps=4,
+        )
+        ctx.save_for_backward(qb, kb, vb, r_bhq, p_rev, s, o_raw, lse_raw)
+        ctx.meta = (B, H, Q, D, scaling, sinks.shape, return_lse)
+        return o_sunk, lse_sunk
+
+    @staticmethod
+    def backward(ctx, grad_out: torch.Tensor, grad_lse: torch.Tensor | None):
+        qb, kb, vb, r_bhq, p_rev, s, o_raw, lse_raw = ctx.saved_tensors
+        B, H, Q, D, scaling, sinks_shape, return_lse = ctx.meta
+        need_dq, need_dk, need_dv, need_dr = ctx.needs_input_grad[:4]
+        need_dsinks = ctx.needs_input_grad[5]
+
+        do_sunk = grad_out.contiguous()
+        has_dlse = return_lse and grad_lse is not None
+        dlse_sunk = grad_lse.contiguous() if has_dlse else lse_raw
+
+        do_raw = torch.empty_like(o_raw)
+        dlse_raw = torch.empty_like(lse_raw)
+        dsinks = torch.empty((B, H, Q), device=qb.device, dtype=s.dtype) if need_dsinks else dlse_raw
+        _fused_sink_bqhd_bwd_kernel[(B * Q, H)](
+            o_raw,
+            do_sunk,
+            lse_raw,
+            s,
+            dlse_sunk,
+            do_raw,
+            dlse_raw,
+            dsinks,
+            s.stride(0),
+            s.stride(1),
+            s.stride(2),
+            Q,
+            H=H,
+            D=D,
+            HAS_DLSE_SUNK=has_dlse,
+            NEED_DSINKS=need_dsinks,
+            num_warps=4,
+        )
+
+        pb_bhq = torch.matmul(r_bhq, p_rev)
+        if need_dr:
+            dpb_bhq = torch.empty_like(pb_bhq)
+            dpb_bhq[:, :, : min(1024, Q), :].zero_()
+            aux = [pb_bhq, dpb_bhq]
+            bwd_sm = _sm100_rel_bias_score_mod_bwd
+        else:
+            dpb_bhq = None
+            aux = [pb_bhq]
+            bwd_sm = _sm100_noop_score_mod_bwd
+
+        dq_b, dk_b, dv_b = _fa4_bwd(
+            qb,
+            kb,
+            vb,
+            o_raw,
+            do_raw,
+            lse_raw,
+            softmax_scale=scaling,
+            causal=False,
+            window_size_left=1023,
+            window_size_right=0,
+            score_mod=_sm100_rel_bias_score_mod,
+            score_mod_bwd=bwd_sm,
+            aux_tensors=aux,
+            dlse=dlse_raw,
+        )[:3]
+        del pb_bhq
+        dr = None
+        if need_dr:
+            dr = torch.matmul(dpb_bhq, p_rev.t()).transpose(1, 2).contiguous()
+            del dpb_bhq
+
+        return (
+            dq_b.transpose(1, 2) if need_dq else None,
+            dk_b.transpose(1, 2) if need_dk else None,
+            dv_b.transpose(1, 2) if need_dv else None,
+            dr,
+            None,
+            dsinks.view(sinks_shape) if need_dsinks else None,
+            None,
+            None,
+        )
+
+
+def _can_use_sm100_near(query: torch.Tensor, proj: torch.Tensor, sliding_window: int | None) -> bool:
+    B, _, Q, D = query.shape
+    return (
+        _is_sm100_cuda(query.device)
+        and query.dtype in (torch.bfloat16, torch.float16)
+        and D == 128
+        and proj.shape[1] == 1024
+        and not proj.requires_grad
+        and (sliding_window == 1024 or sliding_window is None)
+        and Q % 256 == 0
+        and (B * Q) >= 2048
+    )
+
+
 def fused_inkling2_flash_rel_attn_with_lse(
     query: torch.Tensor,
     key: torch.Tensor,
@@ -804,27 +1114,36 @@ def fused_inkling2_flash_rel_attn(
     scaling: float,
     sliding_window: int | None = None,
 ) -> torch.Tensor:
-    """Fused two-phase transient-pb_rev FlashAttention returning ``[B, Q, H, D]``.
+    """Fused Inkling-2 relative-bias FlashAttention returning ``[B, Q, H, D]``.
 
-    For long full-attention calls (``sliding_window is None`` and ``Q >= 8192``) on Blackwell/Hopper where
-    ``flash_attn.cute`` (FA4) is installed, splits into our low-rank near band (``0 <= q - k < extent``, carrying
-    relative bias + sink) and native FA4 on the bias-free far triangle (``q - k >= extent``), merged via exact
-    differentiable ``logsumexp`` weighting (~5.0x faster at 16k, ~7.7x faster at 32k vs FlexAttention).
+    On Blackwell SM100 (``B*Q >= 2048``, ``Q % 256 == 0``, ``extent == 1024``):
+      - Near band (``0 <= q - k < 1024``) runs natively on SM100 2-CTA UMMA+TMA via ``_FusedInkling2Sm100NearBand``
+        (``OPT-29``) with branchless ``score_mod``, zero-atomic ``score_mod_bwd``, and a single-pass Triton sink epilogue.
+      - Full attention with ``Q >= 2048`` splits off the bias-free far triangle (``q - k >= 1024``) onto pure SM100
+        FA4 and merges via exact differentiable ``logsumexp`` weighting.
+    Falls back cleanly to our two-phase Triton FlashAttention (``OPT-16``) on tiny ``1024x1``, non-256 lengths, or
+    non-Blackwell GPUs.
     """
     extent = proj.shape[1]
+    use_sm100 = _can_use_sm100_near(query, proj, sliding_window)
+    scale_f = float(scaling)
     if (
         sliding_window is None
         and _fa4_flash_attn_func is not None
-        and query.shape[2] >= 8192
+        and query.shape[2] >= (2048 if use_sm100 else 8192)
         and query.shape[2] > extent
         and query.stride(-1) == 1
         and key.stride(-1) == 1
         and value.stride(-1) == 1
     ):
-        scale_f = float(scaling)
-        o_near, lse_near = _FusedInkling2FlashRelAttn.apply(
-            query, key, value, rel_states, proj, sinks, scale_f, extent
-        )
+        if use_sm100:
+            o_near, lse_near = _FusedInkling2Sm100NearBand.apply(
+                query, key, value, rel_states, proj, sinks, scale_f, True
+            )
+        else:
+            o_near, lse_near = _FusedInkling2FlashRelAttn.apply(
+                query, key, value, rel_states, proj, sinks, scale_f, extent
+            )
         qb, kb, vb = query.transpose(1, 2), key.transpose(1, 2), value.transpose(1, 2)
         o_far, lse_far = _fa4_flash_attn_func(
             qb[:, extent:],
@@ -837,16 +1156,17 @@ def fused_inkling2_flash_rel_attn(
         w_far = torch.sigmoid(lse_far.float() - lse_near[:, :, extent:].float()).transpose(1, 2).unsqueeze(-1)
         o_tail = (o_near[:, extent:].float() * (1.0 - w_far) + o_far.float() * w_far).to(o_near.dtype)
         return torch.cat((o_near[:, :extent], o_tail), dim=1)
-    out, _ = _FusedInkling2FlashRelAttn.apply(
-        query, key, value, rel_states, proj, sinks, float(scaling), sliding_window
-    )
+    if use_sm100 and (sliding_window == extent or query.shape[2] <= extent):
+        out, _ = _FusedInkling2Sm100NearBand.apply(query, key, value, rel_states, proj, sinks, scale_f, False)
+        return out
+    out, _ = _FusedInkling2FlashRelAttn.apply(query, key, value, rel_states, proj, sinks, scale_f, sliding_window)
     return out
 
 
 def warm_fa4_far_kernel(
     heads: int, kv_heads: int, head_dim: int, scaling: float, dtype: torch.dtype, device: torch.device
 ) -> None:
-    """Warm FA4 CuTe JIT once at model startup so long full-attention steps have zero compile stutter."""
+    """Warm FA4 & SM100 near-band CuTe JIT once at model startup so training steps have zero compile stutter."""
     if _fa4_flash_attn_func is None or device.type != "cuda" or dtype not in (torch.bfloat16, torch.float16):
         return
     q = torch.zeros((1, 256, heads, head_dim), device=device, dtype=dtype, requires_grad=True)
@@ -854,3 +1174,14 @@ def warm_fa4_far_kernel(
     v = torch.zeros((1, 256, kv_heads, head_dim), device=device, dtype=dtype, requires_grad=True)
     out, lse = _fa4_flash_attn_func(q, k, v, causal=True, softmax_scale=float(scaling), return_lse=True)
     (out.sum() + lse.sum() * 0.0).backward()
+    if _is_sm100_cuda(device) and head_dim == 128:
+        q2 = torch.zeros((1, 256, heads, head_dim), device=device, dtype=dtype, requires_grad=True)
+        k2 = torch.zeros((1, 256, kv_heads, head_dim), device=device, dtype=dtype, requires_grad=True)
+        v2 = torch.zeros((1, 256, kv_heads, head_dim), device=device, dtype=dtype, requires_grad=True)
+        r2 = torch.zeros((1, 256, heads, 16), device=device, dtype=dtype, requires_grad=True)
+        p2 = torch.zeros((16, 1024), device=device, dtype=dtype)
+        s2 = torch.zeros((1, heads, 256, 1), device=device, dtype=dtype, requires_grad=True)
+        o2, l2 = _FusedInkling2Sm100NearBand.apply(
+            q2.transpose(1, 2), k2.transpose(1, 2), v2.transpose(1, 2), r2, p2, s2, float(scaling), True
+        )
+        (o2.sum() + l2.sum() * 0.0).backward()

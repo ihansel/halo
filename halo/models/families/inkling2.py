@@ -979,7 +979,7 @@ def _should_skip_gc(args: tuple, kwargs: dict) -> bool:
     dev_idx = hidden.device.index
     total = _gpu_total_mem(dev_idx)
     tokens = int(hidden.shape[0] * hidden.shape[1])
-    usable = int(total * 0.88)
+    usable = int(total * (0.85 if tokens >= 40_000 else 0.88))
     needed = torch.cuda.memory_allocated(dev_idx) + tokens * 500_000 + (26 << 30)
     return needed < usable
 
