@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import functools
 import math
+import weakref
 
 import torch
 import torch.nn as nn
@@ -159,7 +160,16 @@ def _experts_forward(upstream):
             top_k = int(top_k_index.shape[1])
             with torch.no_grad():
                 sorted_e, perm = torch.sort(top_k_index.reshape(-1))
-                offs = torch.bincount(sorted_e, minlength=self.num_experts).cumsum(0, dtype=torch.int32)
+                expert_ids = getattr(self, "_expert_ids_cache", None)
+                if (
+                    expert_ids is None
+                    or expert_ids.device != sorted_e.device
+                    or expert_ids.dtype != sorted_e.dtype
+                    or expert_ids.shape[0] != self.num_experts
+                ):
+                    expert_ids = torch.arange(self.num_experts, device=sorted_e.device, dtype=sorted_e.dtype)
+                    self._expert_ids_cache = expert_ids
+                offs = torch.searchsorted(sorted_e, expert_ids, right=True, out_int32=True)
                 perm32 = perm.to(torch.int32)
                 inv_perm32 = torch.empty_like(perm32)
                 inv_perm32.scatter_(0, perm, torch.arange(perm.numel(), device=perm.device, dtype=torch.int32))
@@ -291,6 +301,129 @@ def _message_attention_residual_forward(self, block_states, partial_block_states
     return weights.transpose(-1, -2) @ stacked_states
 
 
+_HARMLESS_LM_KWARGS = frozenset(
+    {
+        "pixel_values",
+        "cache",
+        "past_key_values",
+        "cache_position",
+        "output_router_logits",
+        "output_attentions",
+        "output_hidden_states",
+        "return_dict",
+    }
+)
+_TEXT_TOWER_GRAPH_STATE: weakref.WeakKeyDictionary[nn.Module, dict] = weakref.WeakKeyDictionary()
+
+
+class _GraphedTextTower(nn.Module):
+    """Thin capture wrapper exposing the text tower's Parameters to ``make_graphed_callables``."""
+
+    def __init__(self, tower: nn.Module, pos_ids: torch.Tensor):
+        super().__init__()
+        self.tower = tower
+        self.pos_ids = pos_ids
+
+    def forward(self, embeds: torch.Tensor) -> torch.Tensor:
+        return self.tower(
+            inputs_embeds=embeds,
+            position_ids=self.pos_ids,
+            use_cache=False,
+            return_dict=True,
+        ).last_hidden_state
+
+
+def _try_graphed_text_tower(
+    model_lm: nn.Module,
+    input_ids: torch.Tensor | None,
+    attention_mask: torch.Tensor | None,
+    position_ids: torch.Tensor | None,
+    inputs_embeds: torch.Tensor | None,
+    kwargs: dict,
+) -> torch.Tensor | None:
+    """Capture & replay the full uncheckpointed text decoder on small single-GPU uniform batches (B*S <= 4096)."""
+    if (
+        input_ids is None
+        or inputs_embeds is not None
+        or not input_ids.is_cuda
+        or input_ids.dim() != 2
+        or not torch.is_grad_enabled()
+        or not model_lm.training
+    ):
+        return None
+    if torch.distributed.is_available() and torch.distributed.is_initialized() and torch.distributed.get_world_size() > 1:
+        return None
+    if any(k not in _HARMLESS_LM_KWARGS for k in kwargs) or kwargs.get("cache_position") is not None:
+        return None
+    B, S = int(input_ids.shape[0]), int(input_ids.shape[1])
+    if S < 128 or S >= 8192 or (B * S) > 4096:
+        return None
+    lm = getattr(model_lm.model, "language_model", None)
+    if lm is None and hasattr(model_lm.model, "layers"):
+        lm = model_lm.model
+    embed = model_lm.get_input_embeddings() if hasattr(model_lm, "get_input_embeddings") else None
+    if lm is None or embed is None or not hasattr(lm, "layers"):
+        return None
+    if attention_mask is not None:
+        if attention_mask.dim() != 2 or not bool(attention_mask.bool().all()):
+            return None
+    dev = input_ids.device
+    dev_idx = dev.index
+    total = _GPU_TOTAL_MEM_CACHE.get(dev_idx)
+    if total is None:
+        total = int(torch.cuda.get_device_properties(dev_idx).total_memory)
+        _GPU_TOTAL_MEM_CACHE[dev_idx] = total
+    pos_expected = torch.arange(S, device=dev, dtype=torch.long).unsqueeze(0)
+    if position_ids is not None:
+        if position_ids.dim() != 2 or position_ids.shape[-1] != S or not bool((position_ids == pos_expected).all()):
+            return None
+
+    trainable_sig = tuple((p.data_ptr(), p.shape, p.dtype) for p in lm.parameters() if p.requires_grad)
+    if not trainable_sig:
+        return None
+    emb = embed(input_ids)
+    key = (B, S, dev_idx, emb.dtype, emb.requires_grad, trainable_sig)
+    state = _TEXT_TOWER_GRAPH_STATE.get(model_lm)
+    if state is None or state["key"] != key:
+        if state is not None and state.get("graphed") is not None:
+            state["graphed"] = None
+            torch.cuda.empty_cache()
+        # Run first invocation of this shape eagerly so all lazy caches & Triton JITs warm before capture.
+        _TEXT_TOWER_GRAPH_STATE[model_lm] = {"key": key, "graphed": None, "failed": False}
+        return None
+    if state["failed"]:
+        return None
+    graphed = state["graphed"]
+    if graphed is None:
+        if torch.cuda.memory_allocated(dev_idx) + (B * S) * 15_000_000 + (32 << 30) >= int(total * 0.88):
+            state["failed"] = True
+            return None
+        setattr(pos_expected, _RESTARTS_ATTR, False)
+        setattr(pos_expected, "_inkling2_flex_restarts", False)
+        prev_gc = [getattr(layer, "gradient_checkpointing", False) for layer in lm.layers]
+        cpu_rng = torch.get_rng_state()
+        cuda_rng = torch.cuda.get_rng_state(dev_idx)
+        try:
+            for layer in lm.layers:
+                if hasattr(layer, "gradient_checkpointing"):
+                    layer.gradient_checkpointing = False
+            wrap = _GraphedTextTower(lm, pos_expected)
+            sample = emb.detach().clone().requires_grad_(emb.requires_grad)
+            graphed = torch.cuda.make_graphed_callables(wrap, (sample,), num_warmup_iters=3)
+            state["graphed"] = graphed
+            state["wrap"] = wrap
+        except Exception:
+            state["failed"] = True
+            return None
+        finally:
+            for layer, flag in zip(lm.layers, prev_gc):
+                if hasattr(layer, "gradient_checkpointing"):
+                    layer.gradient_checkpointing = flag
+            torch.set_rng_state(cpu_rng)
+            torch.cuda.set_rng_state(cuda_rng, dev_idx)
+    return graphed(emb)
+
+
 def _striped_lm_forward(upstream):
     """Fused striped BF16 softcap+vocab-cut cross-entropy on CUDA training forwards without materializing logits."""
 
@@ -340,17 +473,22 @@ def _striped_lm_forward(upstream):
 
         num_items_in_batch = kwargs.pop("num_items_in_batch", None)
         kwargs.pop("shift_labels", None)
-        outputs = self.model(
-            input_ids=input_ids,
-            attention_mask=attention_mask,
-            position_ids=position_ids,
-            inputs_embeds=inputs_embeds,
-            use_cache=False,
-            **kwargs,
+        last_hidden = _try_graphed_text_tower(
+            self, input_ids, attention_mask, position_ids, inputs_embeds, kwargs
         )
+        if last_hidden is None:
+            outputs = self.model(
+                input_ids=input_ids,
+                attention_mask=attention_mask,
+                position_ids=position_ids,
+                inputs_embeds=inputs_embeds,
+                use_cache=False,
+                **kwargs,
+            )
+            last_hidden = outputs.last_hidden_state
         text_cfg = getattr(self.config, "text_config", self.config)
         loss = fused_inkling2_striped_ce_loss(
-            outputs.last_hidden_state,
+            last_hidden,
             self.lm_head.weight,
             labels=labels,
             shift_labels=shift_labels,
