@@ -2012,3 +2012,215 @@ def fused_moe_unpermute_combine(
     expert_out: torch.Tensor, top_k_weights: torch.Tensor, inv_perm32: torch.Tensor, top_k: int
 ) -> torch.Tensor:
     return _FusedMoEUnpermuteCombine.apply(expert_out, top_k_weights, inv_perm32, top_k)
+
+
+# ---------------------------------------------------------------------------
+# OPT-26: Fused Sigmoid Gate Multiply (Inkling2*GatedOutputProjection)
+# ---------------------------------------------------------------------------
+
+
+@triton.jit(do_not_specialize=["n_elem"])
+def _sigmoid_gate_mul_fwd_kernel(a_ptr, g_ptr, out_ptr, n_elem, BLOCK: tl.constexpr):
+    pid = tl.program_id(0).to(tl.int64)
+    offs = pid * BLOCK + tl.arange(0, BLOCK)
+    mask = offs < n_elem
+    a = tl.load(a_ptr + offs, mask=mask, other=0.0)
+    g = tl.load(g_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+    out = a.to(tl.float32) * tl.sigmoid(g)
+    tl.store(out_ptr + offs, out.to(a.dtype), mask=mask)
+
+
+@triton.jit(do_not_specialize=["n_elem"])
+def _sigmoid_gate_mul_bwd_kernel(
+    a_ptr,
+    g_ptr,
+    do_ptr,
+    da_ptr,
+    dg_ptr,
+    n_elem,
+    NEED_DA: tl.constexpr,
+    NEED_DG: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    pid = tl.program_id(0).to(tl.int64)
+    offs = pid * BLOCK + tl.arange(0, BLOCK)
+    mask = offs < n_elem
+    do = tl.load(do_ptr + offs, mask=mask, other=0.0)
+    g_raw = tl.load(g_ptr + offs, mask=mask, other=0.0)
+    sig = tl.sigmoid(g_raw.to(tl.float32))
+    do_f = do.to(tl.float32)
+    if NEED_DA:
+        tl.store(da_ptr + offs, (do_f * sig).to(do.dtype), mask=mask)
+    if NEED_DG:
+        a_f = tl.load(a_ptr + offs, mask=mask, other=0.0).to(tl.float32)
+        dg = do_f * a_f * sig * (1.0 - sig)
+        tl.store(dg_ptr + offs, dg.to(g_raw.dtype), mask=mask)
+
+
+class _FusedSigmoidGateMul(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, attn_out: torch.Tensor, gate_logits: torch.Tensor) -> torch.Tensor:
+        a = attn_out.contiguous()
+        g = gate_logits.contiguous()
+        out = torch.empty_like(a)
+        n = a.numel()
+        if n > 0:
+            _sigmoid_gate_mul_fwd_kernel[(triton.cdiv(n, 1024),)](a, g, out, n, BLOCK=1024, num_warps=4)
+        ctx.save_for_backward(a, g)
+        return out
+
+    @staticmethod
+    def backward(ctx, grad_out: torch.Tensor):
+        a, g = ctx.saved_tensors
+        do = grad_out.contiguous()
+        need_da, need_dg = ctx.needs_input_grad[:2]
+        da = torch.empty_like(a) if need_da else a
+        dg = torch.empty_like(g) if need_dg else g
+        n = a.numel()
+        if n > 0 and (need_da or need_dg):
+            _sigmoid_gate_mul_bwd_kernel[(triton.cdiv(n, 1024),)](
+                a, g, do, da, dg, n, NEED_DA=need_da, NEED_DG=need_dg, BLOCK=1024, num_warps=4
+            )
+        return (da if need_da else None), (dg if need_dg else None)
+
+
+def fused_sigmoid_gate_mul(attn_out: torch.Tensor, gate_logits: torch.Tensor) -> torch.Tensor:
+    """Fused ``(attn_out.float() * torch.sigmoid(gate_logits.float())).to(attn_out.dtype)``."""
+    return _FusedSigmoidGateMul.apply(attn_out, gate_logits)
+
+
+# ---------------------------------------------------------------------------
+# OPT-27: Fused L2Clip & ScaledL2Clip (Inkling2* Q/K/RPB head norms)
+# ---------------------------------------------------------------------------
+
+
+@triton.jit(do_not_specialize=["n_rows"])
+def _l2_clip_fwd_kernel(
+    x_ptr,
+    s_ptr,
+    out_ptr,
+    norm_ptr,
+    n_rows,
+    threshold,
+    H: tl.constexpr,
+    D: tl.constexpr,
+    HAS_SCALE: tl.constexpr,
+    BLOCK_D: tl.constexpr,
+):
+    row = tl.program_id(0).to(tl.int64)
+    if row >= n_rows:
+        return
+    h = row % H
+    offs_d = tl.arange(0, BLOCK_D)
+    d_mask = offs_d < D
+    base = row * D + offs_d
+    x = tl.load(x_ptr + base, mask=d_mask, other=0.0)
+    u = x.to(tl.float32)
+    if HAS_SCALE:
+        s = tl.load(s_ptr + h * D + offs_d, mask=d_mask, other=0.0).to(tl.float32)
+        u = u * s
+    r = tl.sqrt(tl.sum(u * u, axis=0))
+    fac = tl.minimum(1.0, threshold / (r + 1e-6))
+    tl.store(out_ptr + base, (u * fac).to(x.dtype), mask=d_mask)
+    tl.store(norm_ptr + row, r)
+
+
+@triton.jit(do_not_specialize=["n_rows"])
+def _l2_clip_bwd_kernel(
+    x_ptr,
+    s_ptr,
+    do_ptr,
+    norm_ptr,
+    dx_ptr,
+    ds_ptr,
+    n_rows,
+    threshold,
+    H: tl.constexpr,
+    D: tl.constexpr,
+    HAS_SCALE: tl.constexpr,
+    NEED_DS: tl.constexpr,
+    BLOCK_D: tl.constexpr,
+):
+    row = tl.program_id(0).to(tl.int64)
+    if row >= n_rows:
+        return
+    h = row % H
+    offs_d = tl.arange(0, BLOCK_D)
+    d_mask = offs_d < D
+    base = row * D + offs_d
+    x = tl.load(x_ptr + base, mask=d_mask, other=0.0)
+    do = tl.load(do_ptr + base, mask=d_mask, other=0.0).to(tl.float32)
+    r = tl.load(norm_ptr + row)
+    x_f = x.to(tl.float32)
+    if HAS_SCALE:
+        s = tl.load(s_ptr + h * D + offs_d, mask=d_mask, other=0.0).to(tl.float32)
+        u = x_f * s
+    else:
+        s = 1.0
+        u = x_f
+    denom = r + 1e-6
+    ratio = threshold / denom
+    if ratio < 1.0:
+        dot = tl.sum(do * u, axis=0)
+        inv_r = tl.where(r > 0.0, 1.0 / r, 0.0)
+        du = ratio * (do - (dot * inv_r / denom) * u)
+    else:
+        du = do
+    dx = du * s if HAS_SCALE else du
+    tl.store(dx_ptr + base, dx.to(x.dtype), mask=d_mask)
+    if NEED_DS:
+        tl.atomic_add(ds_ptr + h * D + offs_d, du * x_f, mask=d_mask)
+
+
+class _FusedL2Clip(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, x: torch.Tensor, scale: torch.Tensor | None, threshold: float) -> torch.Tensor:
+        x_c = x.contiguous()
+        orig_shape = x_c.shape
+        D = orig_shape[-1]
+        H = scale.shape[0] if scale is not None else 1
+        n_rows = x_c.numel() // D
+        out = torch.empty_like(x_c)
+        norms = torch.empty((n_rows,), device=x_c.device, dtype=torch.float32)
+        has_scale = scale is not None
+        s_c = scale.contiguous() if has_scale else norms
+        block_d = max(16, triton.next_power_of_2(D))
+        if n_rows > 0:
+            _l2_clip_fwd_kernel[(n_rows,)](
+                x_c, s_c, out, norms, n_rows, float(threshold), H=H, D=D, HAS_SCALE=has_scale, BLOCK_D=block_d, num_warps=4
+            )
+        ctx.save_for_backward(x_c, s_c if has_scale else None, norms)
+        ctx.meta = (n_rows, H, D, float(threshold), has_scale, block_d)
+        return out
+
+    @staticmethod
+    def backward(ctx, grad_out: torch.Tensor):
+        x_c, s_c, norms = ctx.saved_tensors
+        n_rows, H, D, threshold, has_scale, block_d = ctx.meta
+        do_c = grad_out.contiguous()
+        dx = torch.empty_like(x_c)
+        need_ds = has_scale and ctx.needs_input_grad[1]
+        ds = torch.zeros((H, D), device=x_c.device, dtype=torch.float32) if need_ds else norms
+        if n_rows > 0:
+            _l2_clip_bwd_kernel[(n_rows,)](
+                x_c,
+                s_c if has_scale else norms,
+                do_c,
+                norms,
+                dx,
+                ds,
+                n_rows,
+                threshold,
+                H=H,
+                D=D,
+                HAS_SCALE=has_scale,
+                NEED_DS=need_ds,
+                BLOCK_D=block_d,
+                num_warps=4,
+            )
+        return dx, (ds.to(s_c.dtype) if need_ds else None), None
+
+
+def fused_l2_clip(hidden_states: torch.Tensor, scale: torch.Tensor | None, threshold: float) -> torch.Tensor:
+    """Fused L2Clip / ScaledL2Clip keeping exact FP32 norm math with zero FP32 tensor copies."""
+    return _FusedL2Clip.apply(hidden_states, scale, float(threshold))

@@ -5,6 +5,7 @@ stop at the start of each packed document, and the block and message attention r
 from __future__ import annotations
 
 import functools
+import gc
 import math
 import weakref
 
@@ -16,18 +17,20 @@ import transformers.models.inkling2_loop.modeling_inkling2_loop as inkling2_loop
 
 from transformers.modeling_outputs import CausalLMOutputWithPast
 
-from halo.kernels.inkling2_flash_rel_attn import wrap_checkpoint_with_attn_replay
+from halo.kernels.inkling2_flash_rel_attn import _active_replay_scope, wrap_checkpoint_with_attn_replay
 from halo.kernels.inkling2_kernels import (
     fused_block_attention_residual,
     fused_dynamic_short_conv,
     fused_inkling2_softcapped_swiglu,
     fused_inkling2_striped_ce_loss,
+    fused_l2_clip,
     fused_message_gate_blend,
     fused_message_gate_blend_packed,
     fused_message_gate_norm_cat,
     fused_moe_permute,
     fused_moe_unpermute_combine,
     fused_short_conv,
+    fused_sigmoid_gate_mul,
 )
 from halo.models.attention.inkling2_relative_flex import INKLING2_RELATIVE_FLEX
 from halo.models.gradient_checkpointing import patch_layer_forward
@@ -125,6 +128,80 @@ def _gate_projection(linear: nn.Module, inputs: torch.Tensor) -> torch.Tensor:
     return linear(inputs.to(linear.weight.dtype)).float()
 
 
+class _FusedFrozenMoECheckpoint(torch.autograd.Function):
+    """OPT-28: MoE-only selective activation checkpointing for frozen experts.
+
+    Saves only ``hidden_states`` (~150 MiB at 32k) instead of ``gate_up + expert_out`` (~2.4 GiB — 16x smaller!),
+    allowing ALL 48 decoder layers to run with zero layer-level gradient checkpointing (zero attention/QKVO/conv/
+    norm/MessageGate/BlockAttnRes recomputes) while keeping gradients bit-exact.
+    """
+
+    @staticmethod
+    def forward(ctx, hidden_states, top_k_weights, perm32, inv_perm32, offs, w13, w2, top_k, apply_gate):
+        with torch.no_grad():
+            permuted = fused_moe_permute(hidden_states, perm32, inv_perm32, top_k)
+            gate_up = torch._grouped_mm(permuted, w13.transpose(-2, -1), offs=offs)
+            activated = apply_gate(gate_up)
+            expert_out = torch._grouped_mm(activated, w2.transpose(-2, -1), offs=offs)
+            out = fused_moe_unpermute_combine(expert_out, top_k_weights, inv_perm32, top_k)
+        ctx.save_for_backward(hidden_states, top_k_weights, perm32, inv_perm32, offs, w13, w2)
+        ctx.meta = (top_k, apply_gate)
+        return out
+
+    @staticmethod
+    def backward(ctx, grad_out):
+        hidden_states, top_k_weights, perm32, inv_perm32, offs, w13, w2 = ctx.saved_tensors
+        top_k, apply_gate = ctx.meta
+        need_h, need_w = ctx.needs_input_grad[:2]
+        if not (need_h or need_w):
+            return (None,) * 9
+        with torch.enable_grad():
+            h_in = hidden_states.detach().requires_grad_(need_h)
+            w_in = top_k_weights.detach().requires_grad_(need_w)
+            permuted = fused_moe_permute(h_in, perm32, inv_perm32, top_k)
+            gate_up = torch._grouped_mm(permuted, w13.transpose(-2, -1), offs=offs)
+            activated = apply_gate(gate_up)
+            expert_out = torch._grouped_mm(activated, w2.transpose(-2, -1), offs=offs)
+            out = fused_moe_unpermute_combine(expert_out, w_in, inv_perm32, top_k)
+            req = []
+            if need_h:
+                req.append(h_in)
+            if need_w:
+                req.append(w_in)
+            grads = torch.autograd.grad(out, req, grad_out)
+        it = iter(grads)
+        dh = next(it) if need_h else None
+        dw = next(it) if need_w else None
+        return dh, dw, None, None, None, None, None, None, None
+
+
+def _gpu_total_mem(dev_idx: int) -> int:
+    total = _GPU_TOTAL_MEM_CACHE.get(dev_idx)
+    if total is None:
+        total = int(torch.cuda.get_device_properties(dev_idx).total_memory)
+        _GPU_TOTAL_MEM_CACHE[dev_idx] = total
+    return total
+
+
+def _should_checkpoint_moe(hidden_states: torch.Tensor, top_k: int) -> bool:
+    """True when keeping ``permuted + gate_up + activated + expert_out`` live would crowd VRAM for later layers."""
+    if not torch.is_grad_enabled() or _active_replay_scope() is not None:
+        return False
+    if torch.distributed.is_available() and torch.distributed.is_initialized() and torch.distributed.get_world_size() > 1:
+        return False
+    dev_idx = hidden_states.device.index
+    total = _gpu_total_mem(dev_idx)
+    tokens = int(hidden_states.shape[0])
+    # If all 48 fully-uncheckpointed layers fit comfortably (e.g. <=16k tokens on B300), never recompute MoE.
+    if 48 * tokens * 205_000 + (75 << 30) < int(total * 0.90):
+        return False
+    # Full frozen-MoE saved set (permuted + gate_up + activated + expert_out) is ~3.5 * tokens * top_k * H * elem_size.
+    moe_saved = int(3.5 * tokens * top_k * int(hidden_states.shape[1]) * hidden_states.element_size())
+    # Reserve enough VRAM for all 48 non-MoE layer activations (~3.0 GiB/layer at 32k) so zero layers fall back to layer-GC.
+    reserve = tokens * 4_600_000 + (28 << 30)
+    return torch.cuda.memory_allocated(dev_idx) + moe_saved + reserve >= int(total * 0.90)
+
+
 def _experts_forward(upstream):
     """Fused zero-atomic permute + ``torch._grouped_mm`` + weighted unpermute-combine for frozen BF16/FP16 experts."""
 
@@ -173,6 +250,18 @@ def _experts_forward(upstream):
                 perm32 = perm.to(torch.int32)
                 inv_perm32 = torch.empty_like(perm32)
                 inv_perm32.scatter_(0, perm, torch.arange(perm.numel(), device=perm.device, dtype=torch.int32))
+            if _should_checkpoint_moe(hidden_states, top_k):
+                return _FusedFrozenMoECheckpoint.apply(
+                    hidden_states,
+                    top_k_weights,
+                    perm32,
+                    inv_perm32,
+                    offs,
+                    self.gate_up_proj,
+                    self.down_proj,
+                    top_k,
+                    self._apply_gate,
+                )
             permuted = fused_moe_permute(hidden_states, perm32, inv_perm32, top_k)
             gate_up = torch._grouped_mm(permuted, self.gate_up_proj.transpose(-2, -1), offs=offs)
             activated = self._apply_gate(gate_up)
@@ -333,6 +422,17 @@ class _GraphedTextTower(nn.Module):
         ).last_hidden_state
 
 
+def _evict_text_tower_graph(model_lm: nn.Module) -> None:
+    """Release any captured text-tower CUDA Graph and its private memory pool when switching to an ungraphed path."""
+    state = _TEXT_TOWER_GRAPH_STATE.pop(model_lm, None)
+    if state is not None and state.get("graphed") is not None:
+        torch.cuda.synchronize()
+        state.clear()
+        del state
+        gc.collect()
+        torch.cuda.empty_cache()
+
+
 def _try_graphed_text_tower(
     model_lm: nn.Module,
     input_ids: torch.Tensor | None,
@@ -350,44 +450,46 @@ def _try_graphed_text_tower(
         or not torch.is_grad_enabled()
         or not model_lm.training
     ):
+        _evict_text_tower_graph(model_lm)
         return None
     if torch.distributed.is_available() and torch.distributed.is_initialized() and torch.distributed.get_world_size() > 1:
+        _evict_text_tower_graph(model_lm)
         return None
     if any(k not in _HARMLESS_LM_KWARGS for k in kwargs) or kwargs.get("cache_position") is not None:
+        _evict_text_tower_graph(model_lm)
         return None
     B, S = int(input_ids.shape[0]), int(input_ids.shape[1])
-    if S < 128 or S >= 8192 or (B * S) > 4096:
+    if S < 128 or S > 8192 or (B * S) > 8192:
+        _evict_text_tower_graph(model_lm)
         return None
     lm = getattr(model_lm.model, "language_model", None)
     if lm is None and hasattr(model_lm.model, "layers"):
         lm = model_lm.model
     embed = model_lm.get_input_embeddings() if hasattr(model_lm, "get_input_embeddings") else None
     if lm is None or embed is None or not hasattr(lm, "layers"):
+        _evict_text_tower_graph(model_lm)
         return None
     if attention_mask is not None:
         if attention_mask.dim() != 2 or not bool(attention_mask.bool().all()):
+            _evict_text_tower_graph(model_lm)
             return None
     dev = input_ids.device
     dev_idx = dev.index
-    total = _GPU_TOTAL_MEM_CACHE.get(dev_idx)
-    if total is None:
-        total = int(torch.cuda.get_device_properties(dev_idx).total_memory)
-        _GPU_TOTAL_MEM_CACHE[dev_idx] = total
     pos_expected = torch.arange(S, device=dev, dtype=torch.long).unsqueeze(0)
     if position_ids is not None:
         if position_ids.dim() != 2 or position_ids.shape[-1] != S or not bool((position_ids == pos_expected).all()):
+            _evict_text_tower_graph(model_lm)
             return None
 
     trainable_sig = tuple((p.data_ptr(), p.shape, p.dtype) for p in lm.parameters() if p.requires_grad)
     if not trainable_sig:
+        _evict_text_tower_graph(model_lm)
         return None
     emb = embed(input_ids)
     key = (B, S, dev_idx, emb.dtype, emb.requires_grad, trainable_sig)
     state = _TEXT_TOWER_GRAPH_STATE.get(model_lm)
     if state is None or state["key"] != key:
-        if state is not None and state.get("graphed") is not None:
-            state["graphed"] = None
-            torch.cuda.empty_cache()
+        _evict_text_tower_graph(model_lm)
         # Run first invocation of this shape eagerly so all lazy caches & Triton JITs warm before capture.
         _TEXT_TOWER_GRAPH_STATE[model_lm] = {"key": key, "graphed": None, "failed": False}
         return None
@@ -395,14 +497,13 @@ def _try_graphed_text_tower(
         return None
     graphed = state["graphed"]
     if graphed is None:
+        total = _gpu_total_mem(dev_idx)
         if torch.cuda.memory_allocated(dev_idx) + (B * S) * 15_000_000 + (32 << 30) >= int(total * 0.88):
             state["failed"] = True
             return None
         setattr(pos_expected, _RESTARTS_ATTR, False)
         setattr(pos_expected, "_inkling2_flex_restarts", False)
         prev_gc = [getattr(layer, "gradient_checkpointing", False) for layer in lm.layers]
-        cpu_rng = torch.get_rng_state()
-        cuda_rng = torch.cuda.get_rng_state(dev_idx)
         try:
             for layer in lm.layers:
                 if hasattr(layer, "gradient_checkpointing"):
@@ -419,8 +520,6 @@ def _try_graphed_text_tower(
             for layer, flag in zip(lm.layers, prev_gc):
                 if hasattr(layer, "gradient_checkpointing"):
                     layer.gradient_checkpointing = flag
-            torch.set_rng_state(cpu_rng)
-            torch.cuda.set_rng_state(cuda_rng, dev_idx)
     return graphed(emb)
 
 
@@ -756,11 +855,120 @@ def _dynamic_short_convolution_forward(upstream):
     return forward
 
 
+def _gated_output_projection_forward(upstream):
+    """OPT-26: Fused sigmoid gate multiply inside ``Inkling2*GatedOutputProjection``."""
+
+    @functools.wraps(upstream)
+    def forward(self, attn_output: torch.Tensor, hidden_states: torch.Tensor) -> torch.Tensor:
+        if attn_output.is_cuda and attn_output.dtype in (torch.bfloat16, torch.float16):
+            gate_logits = self.gate_proj(hidden_states)
+            if gate_logits.dtype == attn_output.dtype:
+                return self.linear(fused_sigmoid_gate_mul(attn_output, gate_logits))
+        return upstream(self, attn_output, hidden_states)
+
+    return forward
+
+
+def _l2_clip_forward(upstream):
+    """OPT-27: Fused Triton ``Inkling2*L2Clip``."""
+
+    @functools.wraps(upstream)
+    def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
+        if (
+            hidden_states.is_cuda
+            and hidden_states.dtype in (torch.bfloat16, torch.float16)
+            and hidden_states.shape[-1] <= 256
+        ):
+            return fused_l2_clip(hidden_states, None, self.threshold)
+        return upstream(self, hidden_states)
+
+    return forward
+
+
+def _scaled_l2_clip_forward(upstream):
+    """OPT-27: Fused Triton ``Inkling2*ScaledL2Clip``."""
+
+    @functools.wraps(upstream)
+    def forward(self, hidden_states: torch.Tensor, position_ids: torch.Tensor | None = None) -> torch.Tensor:
+        if (
+            hidden_states.is_cuda
+            and hidden_states.dtype in (torch.bfloat16, torch.float16)
+            and hidden_states.shape[-1] <= 256
+            and self.scale.is_cuda
+            and self.scale.dim() == 2
+            and hidden_states.shape[-2:] == self.scale.shape
+        ):
+            return fused_l2_clip(hidden_states, self.scale, self.threshold)
+        return upstream(self, hidden_states, position_ids)
+
+    return forward
+
+
+def _patch_peft_lora_bf16() -> None:
+    """OPT-25: Cast tiny FP32 LoRA A/B weights to BF16/FP16 instead of copying giant activations to FP32 SIMT SGEMMs."""
+    try:
+        import peft.tuners.lora.layer as peft_lora
+    except Exception:
+        return
+    orig_fwd = peft_lora.Linear.forward
+    if getattr(orig_fwd, "_inkling2_bf16_lora", False):
+        return
+
+    @functools.wraps(orig_fwd)
+    def forward(self, x: torch.Tensor, *args, **kwargs):
+        if (
+            not args
+            and not kwargs
+            and not self.disable_adapters
+            and not self.merged
+            and x.is_cuda
+            and x.numel() > 0
+            and x.dtype in (torch.bfloat16, torch.float16)
+            and len(self.active_adapters) == 1
+        ):
+            active = self.active_adapters[0]
+            if active in self.lora_A and active not in self.lora_variant:
+                lora_a = self.lora_A[active]
+                lora_b = self.lora_B[active]
+                dropout = self.lora_dropout[active]
+                if (
+                    type(self.base_layer) is nn.Linear
+                    and type(lora_a) is nn.Linear
+                    and type(lora_b) is nn.Linear
+                    and lora_a.bias is None
+                    and lora_b.bias is None
+                    and type(dropout) is nn.Identity
+                    and lora_a.weight.dtype == torch.float32
+                    and lora_b.weight.dtype == torch.float32
+                    and not lora_a._forward_hooks
+                    and not lora_b._forward_hooks
+                    and not lora_a._backward_hooks
+                    and not lora_b._backward_hooks
+                ):
+                    x2d = x.reshape(-1, x.shape[-1])
+                    result = self.base_layer(x2d)
+                    if result.dtype == x.dtype:
+                        scaling = self.scaling[active]
+                        a_w = lora_a.weight.to(x.dtype)
+                        b_w = (lora_b.weight * scaling).to(x.dtype)
+                        low = F.linear(x2d, a_w)
+                        result.addmm_(low, b_w.t())
+                        return result.view(*x.shape[:-1], result.shape[-1])
+        return orig_fwd(self, x, *args, **kwargs)
+
+    forward._inkling2_bf16_lora = True
+    peft_lora.Linear.forward = forward
+
+
 _GPU_TOTAL_MEM_CACHE: dict[int, int] = {}
 
 
 def _should_skip_gc(args: tuple, kwargs: dict) -> bool:
-    """Skip gradient checkpointing on single-GPU CUDA layers while ample live VRAM headroom remains."""
+    """Skip gradient checkpointing on single-GPU CUDA layers while ample live VRAM headroom remains.
+
+    With OPT-16 (zero persistent position_bias) + OPT-28 (MoE-only self-checkpointing), each uncheckpointed
+    layer consumes ~1.5 GiB at 32k (~2.25 GiB at 4kx12), allowing all 48 layers to skip layer-level GC on B300.
+    """
     if not torch.is_grad_enabled():
         return False
     if torch.distributed.is_available() and torch.distributed.is_initialized() and torch.distributed.get_world_size() > 1:
@@ -769,14 +977,10 @@ def _should_skip_gc(args: tuple, kwargs: dict) -> bool:
     if not isinstance(hidden, torch.Tensor) or not hidden.is_cuda or hidden.dim() < 2:
         return False
     dev_idx = hidden.device.index
-    total = _GPU_TOTAL_MEM_CACHE.get(dev_idx)
-    if total is None:
-        total = int(torch.cuda.get_device_properties(dev_idx).total_memory)
-        _GPU_TOTAL_MEM_CACHE[dev_idx] = total
+    total = _gpu_total_mem(dev_idx)
     tokens = int(hidden.shape[0] * hidden.shape[1])
-    usable = int(total * 0.90)
-    # Without persistent [B, H, Q, 1024] relative_bias tensors, per-layer activation footprint drops ~2x.
-    needed = torch.cuda.memory_allocated(dev_idx) + tokens * 1_300_000 + (26 << 30)
+    usable = int(total * 0.88)
+    needed = torch.cuda.memory_allocated(dev_idx) + tokens * 500_000 + (26 << 30)
     return needed < usable
 
 
@@ -855,6 +1059,15 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
     if hasattr(modeling, f"{prefix}Experts"):
         experts_cls = cls("Experts")
         patch_layer_forward(experts_cls, _experts_forward(experts_cls.forward))
+    if hasattr(modeling, f"{prefix}GatedOutputProjection"):
+        gout_cls = cls("GatedOutputProjection")
+        patch_layer_forward(gout_cls, _gated_output_projection_forward(gout_cls.forward))
+    if hasattr(modeling, f"{prefix}L2Clip"):
+        l2_cls = cls("L2Clip")
+        patch_layer_forward(l2_cls, _l2_clip_forward(l2_cls.forward))
+    if hasattr(modeling, f"{prefix}ScaledL2Clip"):
+        sl2_cls = cls("ScaledL2Clip")
+        patch_layer_forward(sl2_cls, _scaled_l2_clip_forward(sl2_cls.forward))
     for lm_name in ("ForCausalLM", "ForConditionalGeneration"):
         if hasattr(modeling, f"{prefix}{lm_name}"):
             lm_cls = cls(lm_name)
@@ -874,6 +1087,7 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
 
 def apply_inkling2_patches() -> None:
     """Inkling 2's and Inkling-2-Mini's modules, each patched once."""
+    _patch_peft_lora_bf16()
     _patch_module(inkling2_modeling, "Inkling2", ("SlidingDecoderLayer", "FullDecoderLayer"))
     message_residual = inkling2_loop_modeling.Inkling2LoopMessageAttentionResidual
     message_gate = inkling2_loop_modeling.Inkling2LoopMessageGate
