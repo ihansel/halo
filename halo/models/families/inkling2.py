@@ -7,6 +7,7 @@ from __future__ import annotations
 import functools
 import gc
 import math
+import os
 import weakref
 
 import torch
@@ -17,6 +18,11 @@ import transformers.models.inkling2_loop.modeling_inkling2_loop as inkling2_loop
 
 from transformers.modeling_outputs import CausalLMOutputWithPast
 
+from halo.kernels.inkling2_deepgemm_moe import (
+    build_frozen_deepgemm_bank,
+    deepgemm_frozen_moe_available,
+    fused_deepgemm_frozen_moe,
+)
 from halo.kernels.inkling2_flash_rel_attn import _active_replay_scope, wrap_checkpoint_with_attn_replay
 from halo.kernels.inkling2_kernels import (
     fused_block_attention_residual,
@@ -183,8 +189,8 @@ def _gpu_total_mem(dev_idx: int) -> int:
     return total
 
 
-def _should_checkpoint_moe(hidden_states: torch.Tensor, top_k: int) -> bool:
-    """True when keeping ``permuted + gate_up + activated + expert_out`` live would crowd VRAM for later layers."""
+def _should_checkpoint_moe(hidden_states: torch.Tensor, top_k: int, *, is_deepgemm: bool = False) -> bool:
+    """True when keeping MoE activations live would crowd VRAM for later layers."""
     if not torch.is_grad_enabled() or _active_replay_scope() is not None:
         return False
     if torch.distributed.is_available() and torch.distributed.is_initialized() and torch.distributed.get_world_size() > 1:
@@ -192,6 +198,13 @@ def _should_checkpoint_moe(hidden_states: torch.Tensor, top_k: int) -> bool:
     dev_idx = hidden_states.device.index
     total = _gpu_total_mem(dev_idx)
     tokens = int(hidden_states.shape[0])
+    if is_deepgemm:
+        # Fused DeepGEMM MoE saves ONLY (gate_up + expert_out) (~2.2x vs 3.5x BF16) and frees ~22.8 GiB base weights.
+        if 48 * tokens * 155_000 + (48 << 30) < int(total * 0.89):
+            return False
+        moe_saved = int(2.2 * tokens * top_k * int(hidden_states.shape[1]) * hidden_states.element_size())
+        reserve = tokens * 1_450_000 + (22 << 30)
+        return torch.cuda.memory_allocated(dev_idx) + moe_saved + reserve >= int(total * 0.89)
     # If all 48 fully-uncheckpointed layers fit comfortably (e.g. <=16k tokens on B300), never recompute MoE.
     if 48 * tokens * 205_000 + (75 << 30) < int(total * 0.90):
         return False
@@ -202,13 +215,89 @@ def _should_checkpoint_moe(hidden_states: torch.Tensor, top_k: int) -> bool:
     return torch.cuda.memory_allocated(dev_idx) + moe_saved + reserve >= int(total * 0.90)
 
 
+def _deepgemm_frozen_moe_mode() -> str:
+    return os.environ.get("HALO_INKLING2_DEEPGEMM_MOE", "fp8").strip().lower()
+
+
+def _maybe_get_deepgemm_bank(experts_mod: nn.Module, hidden_states: torch.Tensor, top_k_index: torch.Tensor):
+    """Lazily build (once) and return ``FrozenDeepGEMMMoEBank`` for single-GPU frozen BF16 Inkling experts."""
+    bank = getattr(experts_mod, "_dg_frozen_bank", None)
+    if bank is not None:
+        return bank
+    mode = _deepgemm_frozen_moe_mode()
+    if mode not in ("fp8", "mxfp4") or not deepgemm_frozen_moe_available():
+        return None
+    if torch.cuda.is_current_stream_capturing():
+        return None
+    if torch.distributed.is_available() and torch.distributed.is_initialized() and torch.distributed.get_world_size() > 1:
+        return None
+    cfg = getattr(experts_mod, "config", None)
+    if cfg is not None and getattr(cfg, "_experts_implementation", None) == "eager":
+        return None
+    if (
+        not hidden_states.is_cuda
+        or hidden_states.dim() != 2
+        or hidden_states.shape[0] <= 0
+        or hidden_states.dtype != torch.bfloat16
+        or top_k_index.dim() != 2
+        or not (1 <= top_k_index.shape[1] <= 16)
+        or not hasattr(experts_mod, "gate_up_proj")
+        or not hasattr(experts_mod, "down_proj")
+        or not hasattr(experts_mod, "act_fn")
+    ):
+        return None
+    w13, w2 = experts_mod.gate_up_proj, experts_mod.down_proj
+    if (
+        type(w13) is not nn.Parameter
+        or type(w2) is not nn.Parameter
+        or w13.requires_grad
+        or w2.requires_grad
+        or not w13.is_cuda
+        or not w2.is_cuda
+        or w13.dim() != 3
+        or w2.dim() != 3
+        or w13.dtype != torch.bfloat16
+        or w2.dtype != torch.bfloat16
+        or w13.shape[0] != experts_mod.num_experts
+        or w2.shape[0] != experts_mod.num_experts
+    ):
+        return None
+    H = int(hidden_states.shape[1])
+    I = int(w13.shape[1]) // 2
+    if H % 128 != 0 or I % 128 != 0 or w13.shape[1] != 2 * I or w13.shape[2] != H or w2.shape[1] != H or w2.shape[2] != I:
+        return None
+    g_cap = _extract_softcap(getattr(experts_mod.act_fn, "gate_softcap", None))
+    u_cap = _extract_softcap(getattr(experts_mod.act_fn, "up_softcap", None))
+    if g_cap is None or u_cap is None:
+        return None
+    bank = build_frozen_deepgemm_bank(
+        experts_mod,
+        g_cap,
+        u_cap,
+        mode=mode,
+        release_bf16=bool(experts_mod.training and torch.is_grad_enabled()),
+    )
+    experts_mod._dg_frozen_bank = bank
+    return bank
+
+
 def _experts_forward(upstream):
-    """Fused zero-atomic permute + ``torch._grouped_mm`` + weighted unpermute-combine for frozen BF16/FP16 experts."""
+    """Fused zero-atomic permute + DeepGEMM FP8/MXFP4 (Blackwell) or BF16 ``_grouped_mm`` for frozen experts."""
 
     @functools.wraps(upstream)
     def forward(
         self, hidden_states: torch.Tensor, top_k_index: torch.Tensor, top_k_weights: torch.Tensor
     ) -> torch.Tensor:
+        bank = _maybe_get_deepgemm_bank(self, hidden_states, top_k_index)
+        if bank is not None and hidden_states.is_cuda and hidden_states.dim() == 2 and hidden_states.shape[0] > 0:
+            top_k = int(top_k_index.shape[1])
+            return fused_deepgemm_frozen_moe(
+                hidden_states,
+                top_k_index,
+                top_k_weights,
+                bank,
+                checkpoint=_should_checkpoint_moe(hidden_states, top_k, is_deepgemm=True),
+            )
         cfg = getattr(self, "config", None)
         if (
             hidden_states.is_cuda
@@ -508,6 +597,8 @@ def _try_graphed_text_tower(
             for layer in lm.layers:
                 if hasattr(layer, "gradient_checkpointing"):
                     layer.gradient_checkpointing = False
+            # Release cached eager activations & replaced BF16 MoE weights back to CUDA before private graph pool alloc.
+            torch.cuda.empty_cache()
             wrap = _GraphedTextTower(lm, pos_expected)
             sample = emb.detach().clone().requires_grad_(emb.requires_grad)
             graphed = torch.cuda.make_graphed_callables(wrap, (sample,), num_warmup_iters=3)
@@ -515,6 +606,8 @@ def _try_graphed_text_tower(
             state["wrap"] = wrap
         except Exception:
             state["failed"] = True
+            gc.collect()
+            torch.cuda.empty_cache()
             return None
         finally:
             for layer, flag in zip(lm.layers, prev_gc):
