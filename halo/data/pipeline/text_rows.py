@@ -5,7 +5,7 @@ from collections.abc import Callable
 from typing import Any
 
 import numpy as np
-from transformers import PreTrainedTokenizer
+from transformers import PreTrainedTokenizer, PreTrainedTokenizerFast
 
 from halo.data.chat_render import (
     render_chat_template,
@@ -226,3 +226,53 @@ def build_text_row_processor(
         return {"input_ids": ids, "attention_mask": [1] * len(ids)}
 
     return process_row
+
+
+def can_batch_text_tokenizer(tokenizer: Any) -> bool:
+    """True when ``tokenizer`` is an ordinary fast HF tokenizer whose Rust backend can run ``encode_batch_fast``."""
+    tok_type = type(tokenizer)
+    if not issubclass(tok_type, PreTrainedTokenizerFast):
+        return False
+    if tok_type.__call__ is not PreTrainedTokenizerFast.__call__:
+        return False
+    backend = getattr(tokenizer, "backend_tokenizer", None)
+    if backend is None or not hasattr(backend, "encode_batch_fast"):
+        return False
+    return getattr(backend, "padding", None) is None and getattr(backend, "truncation", None) is None
+
+
+def build_batched_text_row_processor(
+    tokenizer: PreTrainedTokenizerFast,
+    max_length: int,
+    text_field: str = "text",
+    append_eos: bool = True,
+    truncate: bool = True,
+) -> Callable[[dict[str, list[Any]]], dict[str, Any]]:
+    """Batched Rust IDs-only raw-text processor: encodes in chunks, fuses rejection, and builds Arrow masks
+    without allocating per-document Python lists of ones."""
+    eos_id = tokenizer.eos_token_id
+    add_eos = append_eos and eos_id is not None
+    cap = (max_length - 1 if add_eos else max_length) if truncate else None
+
+    def process_batch(batch: dict[str, list[Any]]) -> dict[str, Any]:
+        texts = batch.get(text_field)
+        if not texts:
+            return {"input_ids": [], "attention_mask": []}
+        valid_texts = [t for t in texts if isinstance(t, str) and t]
+        if not valid_texts:
+            return {"input_ids": [], "attention_mask": []}
+        encs = tokenizer.backend_tokenizer.encode_batch_fast(valid_texts, add_special_tokens=False)
+        ids_out: list[list[int]] = []
+        for enc in encs:
+            ids = enc.ids
+            if cap is not None and len(ids) > cap:
+                ids = ids[:cap]
+            if add_eos:
+                ids.append(eos_id)
+            if ids:
+                ids_out.append(ids)
+        if not ids_out:
+            return {"input_ids": [], "attention_mask": []}
+        return {"input_ids": ids_out, "attention_mask": [[1] * len(ids) for ids in ids_out]}
+
+    return process_batch
