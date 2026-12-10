@@ -15,6 +15,7 @@ from torch.nn.attention.flex_attention import AuxRequest, BlockMask, create_bloc
 from transformers.masking_utils import ALL_MASK_ATTENTION_FUNCTIONS, eager_mask, flash_attention_mask
 from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
 
+from halo.kernels.inkling2_flash_rel_attn import fused_inkling2_flash_rel_attn, warm_fa4_far_kernel
 from halo.kernels.inkling2_kernels import fused_sink_scale_transpose
 
 logger = logging.getLogger(__name__)
@@ -231,16 +232,47 @@ def inkling2_relative_flex_attention(
             f"{INKLING2_RELATIVE_FLEX} serves Inkling 2's text attention layers, which pass both a relative bias and "
             f"sinks; this call passes one of them."
         )
+    if position_ids is None:
+        position_ids = torch.arange(length, device=query.device).unsqueeze(0)
+    if attention_mask is not None and attention_mask.dim() != 2:
+        raise ValueError(f"{INKLING2_RELATIVE_FLEX} takes a 2D padding mask, got shape {tuple(attention_mask.shape)}.")
+    rpb_proj = getattr(position_bias, "_inkling2_rpb_proj", None)
+    if rpb_proj is not None:
+        if (
+            query.is_cuda
+            and query.dtype in (torch.bfloat16, torch.float16)
+            and key.dtype == query.dtype
+            and value.dtype == query.dtype
+            and position_bias.dtype == query.dtype
+            and rpb_proj.is_cuda
+            and rpb_proj.dtype == query.dtype
+            and not rpb_proj.requires_grad
+            and query.shape[-1] in (64, 128)
+            and query.shape[1] % key.shape[1] == 0
+            and sinks.is_cuda
+            and position_bias.shape == (batch, length, query.shape[1], rpb_proj.shape[0])
+            and _is_uniform_unpadded(position_ids, attention_mask)
+        ):
+            return (
+                fused_inkling2_flash_rel_attn(
+                    query,
+                    key,
+                    value,
+                    position_bias,
+                    rpb_proj,
+                    sinks,
+                    scaling=scaling,
+                    sliding_window=sliding_window,
+                ),
+                None,
+            )
+        position_bias = (position_bias @ rpb_proj).transpose(1, 2)
     extent = position_bias.shape[-1]
     if position_bias.shape != (batch, query.shape[1], length, extent):
         raise ValueError(
             f"{INKLING2_RELATIVE_FLEX} reads the compact [batch, heads, q_len, rel_extent] relative logits, got "
             f"{tuple(position_bias.shape)}: the relative-logits patch is not active on this layer."
         )
-    if position_ids is None:
-        position_ids = torch.arange(length, device=query.device).unsqueeze(0)
-    if attention_mask is not None and attention_mask.dim() != 2:
-        raise ValueError(f"{INKLING2_RELATIVE_FLEX} takes a 2D padding mask, got shape {tuple(attention_mask.shape)}.")
     padding = max(_MIN_ROW_LENGTH - length, 0)
     use_batched = query.is_cuda and batch > 1 and padding == 0 and _is_uniform_unpadded(position_ids, attention_mask)
     if use_batched:
@@ -377,6 +409,26 @@ def warm_inkling2_relative_flex_kernels(
                 )
                 if records_grad:
                     out_b.sum().backward()
+        if device.type == "cuda" and dtype in (torch.bfloat16, torch.float16) and call.head_dim in (64, 128):
+            proj_w = torch.zeros((16, call.extent), device=device, dtype=dtype)
+            for win in (call.extent, None):
+                q_w = torch.zeros((1, seq, call.heads, call.head_dim), device=device, dtype=dtype, requires_grad=True)
+                k_w = torch.zeros((1, seq, call.kv_heads, call.head_dim), device=device, dtype=dtype, requires_grad=True)
+                v_w = torch.zeros((1, seq, call.kv_heads, call.head_dim), device=device, dtype=dtype, requires_grad=True)
+                r_w = torch.zeros((1, seq, call.heads, 16), device=device, dtype=dtype, requires_grad=True)
+                s_w = torch.zeros((1, call.heads, seq, 1), device=device, dtype=dtype, requires_grad=True)
+                out_f = fused_inkling2_flash_rel_attn(
+                    q_w.transpose(1, 2),
+                    k_w.transpose(1, 2),
+                    v_w.transpose(1, 2),
+                    r_w,
+                    proj_w,
+                    s_w,
+                    scaling=call.scaling,
+                    sliding_window=win,
+                )
+                out_f.sum().backward()
+            warm_fa4_far_kernel(call.heads, call.kv_heads, call.head_dim, call.scaling, dtype, device)
     logger.info(
         f"Compiled the {INKLING2_RELATIVE_FLEX} FlexAttention kernels of {len(calls)} call(s) (training and "
         "forward-only)"

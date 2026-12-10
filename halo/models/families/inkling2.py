@@ -15,6 +15,7 @@ import transformers.models.inkling2_loop.modeling_inkling2_loop as inkling2_loop
 
 from transformers.modeling_outputs import CausalLMOutputWithPast
 
+from halo.kernels.inkling2_flash_rel_attn import wrap_checkpoint_with_attn_replay
 from halo.kernels.inkling2_kernels import (
     fused_block_attention_residual,
     fused_dynamic_short_conv,
@@ -392,6 +393,18 @@ def _relative_position_bias_forward(upstream):
             return upstream(self, hidden_states, relative_distance, position_ids)
         relative_states = self.linear(hidden_states).view(*hidden_states.shape[:-1], self.num_heads, -1)
         relative_states = self.norm(relative_states, position_ids)
+        if (
+            relative_states.is_cuda
+            and relative_states.dtype in (torch.bfloat16, torch.float16)
+            and self.proj.is_cuda
+            and self.proj.dtype == relative_states.dtype
+            and not self.proj.requires_grad
+            and self.proj.dim() == 2
+            and self.proj.shape[0] <= 32
+            and self.proj.shape[1] >= 64
+        ):
+            setattr(relative_states, "_inkling2_rpb_proj", self.proj)
+            return relative_states
         # relative_states: [batch, q_len, num_heads, d_rel] -> [batch, num_heads, q_len, rel_extent]
         return (relative_states @ self.proj).transpose(1, 2)
 
@@ -624,23 +637,33 @@ def _should_skip_gc(args: tuple, kwargs: dict) -> bool:
         _GPU_TOTAL_MEM_CACHE[dev_idx] = total
     tokens = int(hidden.shape[0] * hidden.shape[1])
     usable = int(total * 0.90)
-    needed = torch.cuda.memory_allocated(dev_idx) + tokens * 380_000 + tokens * 1_550_000 + (20 << 30)
+    # Without persistent [B, H, Q, 1024] relative_bias tensors, per-layer activation footprint drops ~2x.
+    needed = torch.cuda.memory_allocated(dev_idx) + tokens * 1_300_000 + (26 << 30)
     return needed < usable
 
 
 def _wrap_selective_gc(layer_cls: type) -> None:
     """Toggle ``self.gradient_checkpointing`` around ``__call__`` so ``layer_cls.forward`` stays
-    ``GradientCheckpointingLayer``'s outermost checkpoint wrapper."""
+    ``GradientCheckpointingLayer``'s outermost checkpoint wrapper. Checkpointed layers wrap their
+    checkpoint function with an attention-replay scope so ``OPT-16`` skips forward recompute."""
     orig_call = layer_cls.__call__
 
     @functools.wraps(orig_call)
     def __call__(self, *args, **kwargs):
-        if self.gradient_checkpointing and self.training and _should_skip_gc(args, kwargs):
-            self.gradient_checkpointing = False
-            try:
-                return orig_call(self, *args, **kwargs)
-            finally:
-                self.gradient_checkpointing = True
+        if self.gradient_checkpointing and self.training and torch.is_grad_enabled():
+            if _should_skip_gc(args, kwargs):
+                self.gradient_checkpointing = False
+                try:
+                    return orig_call(self, *args, **kwargs)
+                finally:
+                    self.gradient_checkpointing = True
+            prev_gc_func = getattr(self, "_gradient_checkpointing_func", None)
+            if prev_gc_func is not None:
+                self._gradient_checkpointing_func = wrap_checkpoint_with_attn_replay(prev_gc_func)
+                try:
+                    return orig_call(self, *args, **kwargs)
+                finally:
+                    self._gradient_checkpointing_func = prev_gc_func
         return orig_call(self, *args, **kwargs)
 
     layer_cls.__call__ = __call__
