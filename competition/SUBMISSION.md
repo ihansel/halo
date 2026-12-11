@@ -10,6 +10,7 @@
 - Best-use tracks: `modal`
 - Team lead: `@ihansel`
 - Public writeup (no sign-in): https://huggingface.co/spaces/ihansel/halo-opt-inkling
+- Redacted agent trajectories: https://huggingface.co/datasets/ihansel/halo-opt-inkling-trajectories
 - Branch of the public fork that holds the final code: `opt-inkling`
 
 ## What changed and why
