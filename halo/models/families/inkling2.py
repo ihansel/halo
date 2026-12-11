@@ -204,7 +204,8 @@ def _should_checkpoint_moe(hidden_states: torch.Tensor, top_k: int, *, is_deepge
             return False
         moe_saved = int(2.2 * tokens * top_k * int(hidden_states.shape[1]) * hidden_states.element_size())
         reserve = tokens * 1_450_000 + (22 << 30)
-        return torch.cuda.memory_allocated(dev_idx) + moe_saved + reserve >= int(total * 0.89)
+        cap_frac = 0.82 if tokens > 36_000 else 0.89
+        return torch.cuda.memory_allocated(dev_idx) + moe_saved + reserve >= int(total * cap_frac)
     # If all 48 fully-uncheckpointed layers fit comfortably (e.g. <=16k tokens on B300), never recompute MoE.
     if 48 * tokens * 205_000 + (75 << 30) < int(total * 0.90):
         return False
@@ -1072,8 +1073,13 @@ def _should_skip_gc(args: tuple, kwargs: dict) -> bool:
     dev_idx = hidden.device.index
     total = _gpu_total_mem(dev_idx)
     tokens = int(hidden.shape[0] * hidden.shape[1])
-    usable = int(total * (0.85 if tokens >= 40_000 else 0.88))
-    needed = torch.cuda.memory_allocated(dev_idx) + tokens * 500_000 + (26 << 30)
+    if tokens > 36_000:
+        # Reserve extra headroom for SM100 near-band pb_bhq + dpb_bhq (4.5 GiB at 49k tok) and full-attn FA4 splits.
+        usable = int(total * 0.78)
+        needed = torch.cuda.memory_allocated(dev_idx) + tokens * 800_000 + (34 << 30)
+    else:
+        usable = int(total * 0.88)
+        needed = torch.cuda.memory_allocated(dev_idx) + tokens * 500_000 + (26 << 30)
     return needed < usable
 
 

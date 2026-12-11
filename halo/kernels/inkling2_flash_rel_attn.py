@@ -1086,6 +1086,7 @@ def _can_use_sm100_near(query: torch.Tensor, proj: torch.Tensor, sliding_window:
         and not proj.requires_grad
         and (sliding_window == 1024 or sliding_window is None)
         and Q % 256 == 0
+        # Shape gate: T*B <= 1024 falls back to Triton; verified 2048x1 is 2.07x (sliding) / 1.44x (full) faster on SM100.
         and (B * Q) >= 2048
     )
 
