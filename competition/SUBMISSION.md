@@ -9,6 +9,7 @@
 - Additional modularity rows verified: `inkling2-small-sft-lora-ep4` (`thinkingmachines/Inkling-2-Small`, 4× B300) and `inkling2-small-tokenization-cpu16` (16× CPU, shared Inkling-2 tokenizer)
 - Best-use tracks: `modal`
 - Team lead: `@ihansel`
+- Public writeup (no sign-in): https://huggingface.co/spaces/ihansel/halo-opt-inkling
 - Branch of the public fork that holds the final code: `opt-inkling`
 
 ## What changed and why
