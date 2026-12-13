@@ -1,0 +1,2437 @@
+{
+ "row": "inkling2-mini-sft-lora-1gpu",
+ "method": "sft",
+ "launcher": "python",
+ "unit": "tokens",
+ "model": {
+  "id": "thinkingmachines/Inkling-2-Mini",
+  "revision": "fcd43a4241eb71e9f56f5f4d4bb125438cc613d9"
+ },
+ "cpus_pinned": null,
+ "warm_up": "run",
+ "base_commit": "d18283633f241412d888c2d9a3c3858698be38bd",
+ "head_commit": "ab14e1be9e59a5d2bccd4c4e338d1bcc9b720284",
+ "head": {
+  "commit": "ab14e1be9e59a5d2bccd4c4e338d1bcc9b720284",
+  "modified": true,
+  "changes_sha256": "624875dfcdc35eaa073b2d00e45b96daf2d1da33490312df5ce151cd9b8e906e"
+ },
+ "head_changed_during_run": false,
+ "config": "scripts/benchmarks/reference/configs/inkling2-mini-sft-lora-1gpu.yaml",
+ "kit": {
+  "scripts/benchmarks/reference/canonical.py": {
+   "head": "334a061279052b0dcccd49f5812c45c4071773c7648d0c2396c847d108c415ec",
+   "base": "334a061279052b0dcccd49f5812c45c4071773c7648d0c2396c847d108c415ec"
+  },
+  "scripts/benchmarks/reference/compare.py": {
+   "head": "efa3e05b0ca11f247a03fbe4b2fd40e36817fe54b2347093ef78a568c124f1d2",
+   "base": "efa3e05b0ca11f247a03fbe4b2fd40e36817fe54b2347093ef78a568c124f1d2"
+  },
+  "scripts/benchmarks/reference/configs/gemma4-26b-a4b-dpo-lora-ep8.yaml": {
+   "head": "ae516465079fa62e1abc12b6e299258bbd7ea8e400dc15e2680281ad45312931",
+   "base": "ae516465079fa62e1abc12b6e299258bbd7ea8e400dc15e2680281ad45312931"
+  },
+  "scripts/benchmarks/reference/configs/gemma4-26b-a4b-embedding-ep8.yaml": {
+   "head": "65c4df482479061d152ee007bbad09d704d8545996265bfae38c779d5587ccf8",
+   "base": "65c4df482479061d152ee007bbad09d704d8545996265bfae38c779d5587ccf8"
+  },
+  "scripts/benchmarks/reference/configs/gemma4-26b-a4b-offline-grpo-ep8.yaml": {
+   "head": "0b66e6b04be315c62c2e760438e24e3cb990701c46c654c03edb15db8f59fa6c",
+   "base": "0b66e6b04be315c62c2e760438e24e3cb990701c46c654c03edb15db8f59fa6c"
+  },
+  "scripts/benchmarks/reference/configs/gemma4-26b-a4b-reward-ep8.yaml": {
+   "head": "504d633aa319e6b81ff118b4c812b4f6ba7eac43cf68874dc6601324d9d5e638",
+   "base": "504d633aa319e6b81ff118b4c812b4f6ba7eac43cf68874dc6601324d9d5e638"
+  },
+  "scripts/benchmarks/reference/configs/gemma4-26b-a4b-self-distill-ep8.yaml": {
+   "head": "1b6aa6b0f652387f92d16cda4b9dd0e8b29b114e010860bbeaec4e19178fd7b4",
+   "base": "1b6aa6b0f652387f92d16cda4b9dd0e8b29b114e010860bbeaec4e19178fd7b4"
+  },
+  "scripts/benchmarks/reference/configs/gemma4-26b-a4b-sft-ep2.yaml": {
+   "head": "50909f3b0f11be103530031aefac5a4c2866575f7840cfaae30b6beabddd0c19",
+   "base": "50909f3b0f11be103530031aefac5a4c2866575f7840cfaae30b6beabddd0c19"
+  },
+  "scripts/benchmarks/reference/configs/gemma4-26b-a4b-sft-ep8.yaml": {
+   "head": "d47bf172e42776cc062e0d826146681fdab93bb4a8fe46b9500f6e093d985b9c",
+   "base": "d47bf172e42776cc062e0d826146681fdab93bb4a8fe46b9500f6e093d985b9c"
+  },
+  "scripts/benchmarks/reference/configs/gemma4-26b-a4b-smpo-ep8.yaml": {
+   "head": "a3e90f68d8fdd89636cbfe4d5ace9a1ebed477a9be715ba134bef221534aa75f",
+   "base": "a3e90f68d8fdd89636cbfe4d5ace9a1ebed477a9be715ba134bef221534aa75f"
+  },
+  "scripts/benchmarks/reference/configs/gpt-oss-20b-classification-ep8.yaml": {
+   "head": "7af5db0f4ba9267b02863f52ed3f9792d26c2c77fbe5a6942cbc2ddad7f6994f",
+   "base": "7af5db0f4ba9267b02863f52ed3f9792d26c2c77fbe5a6942cbc2ddad7f6994f"
+  },
+  "scripts/benchmarks/reference/configs/gpt-oss-20b-dpo-lora-ep8.yaml": {
+   "head": "cde1a50c2607ce8190a47f78fdc6542ffc3656e1aa2e50c649e24e898407c2bb",
+   "base": "cde1a50c2607ce8190a47f78fdc6542ffc3656e1aa2e50c649e24e898407c2bb"
+  },
+  "scripts/benchmarks/reference/configs/gpt-oss-20b-embedding-ep8.yaml": {
+   "head": "2546c80411bd3fd6505ae65c541c60e9a91b6a547d618e85a78475b9dce77cdc",
+   "base": "2546c80411bd3fd6505ae65c541c60e9a91b6a547d618e85a78475b9dce77cdc"
+  },
+  "scripts/benchmarks/reference/configs/gpt-oss-20b-offline-grpo-ep8.yaml": {
+   "head": "cd3fd823e08e1295f39ae8c08d839a4d944f32aff70bb2ca9e0230baf34b3d67",
+   "base": "cd3fd823e08e1295f39ae8c08d839a4d944f32aff70bb2ca9e0230baf34b3d67"
+  },
+  "scripts/benchmarks/reference/configs/gpt-oss-20b-online-grpo-ep2.yaml": {
+   "head": "7b970cedeb9eef4e5b120f45f44fa06d4126a58253d0799c4539e66423d8f84a",
+   "base": "7b970cedeb9eef4e5b120f45f44fa06d4126a58253d0799c4539e66423d8f84a"
+  },
+  "scripts/benchmarks/reference/configs/gpt-oss-20b-reward-ep8.yaml": {
+   "head": "387d1858df945db288f7cef18b1bce251204410f3acb91f0ec2907681b591d16",
+   "base": "387d1858df945db288f7cef18b1bce251204410f3acb91f0ec2907681b591d16"
+  },
+  "scripts/benchmarks/reference/configs/gpt-oss-20b-self-distill-ep8.yaml": {
+   "head": "02720f3ef37f9775b8c80c5961df86b7cf7c7c9b26db4535d1c7c970750a7eab",
+   "base": "02720f3ef37f9775b8c80c5961df86b7cf7c7c9b26db4535d1c7c970750a7eab"
+  },
+  "scripts/benchmarks/reference/configs/gpt-oss-20b-sft-ep2.yaml": {
+   "head": "dd886a624f53d1d624ab702cc159263adb9b7945e7db4d7908cbde24b24a992d",
+   "base": "dd886a624f53d1d624ab702cc159263adb9b7945e7db4d7908cbde24b24a992d"
+  },
+  "scripts/benchmarks/reference/configs/gpt-oss-20b-sft-ep8-cp8.yaml": {
+   "head": "696eb9fe9c9862768cfcd55ed73239231ca8ef8dbefc3334349a5d327cb17788",
+   "base": "696eb9fe9c9862768cfcd55ed73239231ca8ef8dbefc3334349a5d327cb17788"
+  },
+  "scripts/benchmarks/reference/configs/gpt-oss-20b-sft-ep8.yaml": {
+   "head": "9c468e836c85c9e867cb6260c1091ede97e1c802eb253bf3a98757703838ac6b",
+   "base": "9c468e836c85c9e867cb6260c1091ede97e1c802eb253bf3a98757703838ac6b"
+  },
+  "scripts/benchmarks/reference/configs/gpt-oss-20b-sft-par-ep1.yaml": {
+   "head": "647859653f73042b40e42d4285ad7615ffb94b56bfcda7357b84c4a0c4329d19",
+   "base": "647859653f73042b40e42d4285ad7615ffb94b56bfcda7357b84c4a0c4329d19"
+  },
+  "scripts/benchmarks/reference/configs/gpt-oss-20b-sft-par-ep2.yaml": {
+   "head": "bed7bd3f6adeba62f5d57746c547e9bf13f748436c125cdd06e0f4be74a2bc48",
+   "base": "bed7bd3f6adeba62f5d57746c547e9bf13f748436c125cdd06e0f4be74a2bc48"
+  },
+  "scripts/benchmarks/reference/configs/gpt-oss-20b-sft-par-ep4-etp2.yaml": {
+   "head": "f6d4de8f5b094697bbe9383d740b747f70b2636a6ef88d7fb7eabc529b161367",
+   "base": "f6d4de8f5b094697bbe9383d740b747f70b2636a6ef88d7fb7eabc529b161367"
+  },
+  "scripts/benchmarks/reference/configs/gpt-oss-20b-sft-par-ep8-cp2.yaml": {
+   "head": "485164c57395965fee203741affae56c4420d08c00ad2292aee9b18739fd81db",
+   "base": "485164c57395965fee203741affae56c4420d08c00ad2292aee9b18739fd81db"
+  },
+  "scripts/benchmarks/reference/configs/gpt-oss-20b-sft-par-ep8-tp2.yaml": {
+   "head": "1b2488579b93385821bbd138118109775ff0b4fe042a416ad4ba8f14634559c5",
+   "base": "1b2488579b93385821bbd138118109775ff0b4fe042a416ad4ba8f14634559c5"
+  },
+  "scripts/benchmarks/reference/configs/gpt-oss-20b-sft-par-ep8.yaml": {
+   "head": "1c02109cd2b15e6caa7cf4cddbca208d25bcc2b97cf97ab28018c42a6b2c3032",
+   "base": "1c02109cd2b15e6caa7cf4cddbca208d25bcc2b97cf97ab28018c42a6b2c3032"
+  },
+  "scripts/benchmarks/reference/configs/gpt-oss-20b-smpo-ep8.yaml": {
+   "head": "15be6350129d76a27d8069e1ce543195ac8ad953b5df5848bd7372c51017e405",
+   "base": "15be6350129d76a27d8069e1ce543195ac8ad953b5df5848bd7372c51017e405"
+  },
+  "scripts/benchmarks/reference/configs/inkling2-mini-sft-lora-1gpu.yaml": {
+   "head": "087453508891542a410d0777c7bba1aed1707d62b84d0120cc8e3c678023a5e6",
+   "base": "087453508891542a410d0777c7bba1aed1707d62b84d0120cc8e3c678023a5e6"
+  },
+  "scripts/benchmarks/reference/configs/inkling2-small-sft-lora-ep4.yaml": {
+   "head": "23fa7db26222f8db931eb4c1d9c22304c2828f9bd58a472ceda1d912b82e7c8a",
+   "base": "23fa7db26222f8db931eb4c1d9c22304c2828f9bd58a472ceda1d912b82e7c8a"
+  },
+  "scripts/benchmarks/reference/configs/mistral-small-4-offline-grpo-ep8.yaml": {
+   "head": "0099f25e1bdd9d55f1f788ffddebfe68ff56fc9a4daa624f6c2859278f0a37d6",
+   "base": "0099f25e1bdd9d55f1f788ffddebfe68ff56fc9a4daa624f6c2859278f0a37d6"
+  },
+  "scripts/benchmarks/reference/configs/mistral-small-4-sft-ep8.yaml": {
+   "head": "f00e07704cdb542b519f2920a1ea0f474063b29ff92eda6b518e77406856410e",
+   "base": "f00e07704cdb542b519f2920a1ea0f474063b29ff92eda6b518e77406856410e"
+  },
+  "scripts/benchmarks/reference/configs/muse-glimmer-30b-offline-grpo-fsdp2.yaml": {
+   "head": "783eb9b2c16a2c2526c5ac52b680ec378c42328834b6d33a8b51ccbab55ba46e",
+   "base": "783eb9b2c16a2c2526c5ac52b680ec378c42328834b6d33a8b51ccbab55ba46e"
+  },
+  "scripts/benchmarks/reference/configs/muse-glimmer-30b-sft-cp2.yaml": {
+   "head": "4bc2d9edd5d5de8d5169ec4aa871ed809ba7e322e8ad1320f8f9f9b99653bd02",
+   "base": "4bc2d9edd5d5de8d5169ec4aa871ed809ba7e322e8ad1320f8f9f9b99653bd02"
+  },
+  "scripts/benchmarks/reference/configs/muse-glimmer-30b-sft-fsdp2.yaml": {
+   "head": "4803a8016457c90fda92e07e15f4d2bc675834cfee0474faa618bb04f9657ed6",
+   "base": "4803a8016457c90fda92e07e15f4d2bc675834cfee0474faa618bb04f9657ed6"
+  },
+  "scripts/benchmarks/reference/configs/muse-glimmer-30b-sft-lora-1gpu.yaml": {
+   "head": "b2b5558e2dba664a74075368da1f21d763c2afaaf749b5b8d0c9311ec7fb1f8b",
+   "base": "b2b5558e2dba664a74075368da1f21d763c2afaaf749b5b8d0c9311ec7fb1f8b"
+  },
+  "scripts/benchmarks/reference/configs/muse-glimmer-30b-sft-tp2.yaml": {
+   "head": "2f20d11bb33f2a4c2d6662468758f2205a85a46c7c58c113d9a4537f8238d960",
+   "base": "2f20d11bb33f2a4c2d6662468758f2205a85a46c7c58c113d9a4537f8238d960"
+  },
+  "scripts/benchmarks/reference/configs/muse-glimmer-30b-weight-sync-fsdp2.yaml": {
+   "head": "f9e72975f43886af9714ae33b71b67a2a72c0fb7465403f8a0fdc9f650e5bd5f",
+   "base": "f9e72975f43886af9714ae33b71b67a2a72c0fb7465403f8a0fdc9f650e5bd5f"
+  },
+  "scripts/benchmarks/reference/configs/muse-spark-open-offline-grpo-ep8.yaml": {
+   "head": "96dcb049074c8a1c4de12d91b1f5820d0a8a64292f076c6b5b22c9ef440f2387",
+   "base": "96dcb049074c8a1c4de12d91b1f5820d0a8a64292f076c6b5b22c9ef440f2387"
+  },
+  "scripts/benchmarks/reference/configs/muse-spark-open-sft-lora-ep8.yaml": {
+   "head": "e26daafded5a92ce5c8ee2d782057e231d3a54be2ca07e247d89d78215b736e7",
+   "base": "e26daafded5a92ce5c8ee2d782057e231d3a54be2ca07e247d89d78215b736e7"
+  },
+  "scripts/benchmarks/reference/configs/nemotron-3.5-lightning-dpo-ep8.yaml": {
+   "head": "2429185454b02a439a8e58ba55c6017f217c0896a799e944a68ba17e4ceaecdb",
+   "base": "2429185454b02a439a8e58ba55c6017f217c0896a799e944a68ba17e4ceaecdb"
+  },
+  "scripts/benchmarks/reference/configs/nemotron-3.5-lightning-offline-grpo-ep8.yaml": {
+   "head": "e6a7f63764ce8a68c99da661d99681babb7e46a745767a774d60e87dbdf1a8d4",
+   "base": "e6a7f63764ce8a68c99da661d99681babb7e46a745767a774d60e87dbdf1a8d4"
+  },
+  "scripts/benchmarks/reference/configs/nemotron-3.5-lightning-sft-ep8.yaml": {
+   "head": "2683b49bcb8b923a72bd1489ccf5713d1417d83c66a1065f2f53e6f4f6633bd0",
+   "base": "2683b49bcb8b923a72bd1489ccf5713d1417d83c66a1065f2f53e6f4f6633bd0"
+  },
+  "scripts/benchmarks/reference/configs/nemotron-3.5-lightning-sft-lora-ep8.yaml": {
+   "head": "43a925d4348e4cd64fedb0fa90530c469dd72f22171ec13395008a9bd11f7261",
+   "base": "43a925d4348e4cd64fedb0fa90530c469dd72f22171ec13395008a9bd11f7261"
+  },
+  "scripts/benchmarks/reference/configs/nemotron-3.5-lightning-smpo-ep8.yaml": {
+   "head": "4751f71191404c0493f1d24ca82448091f2efed0b376e4aa21f9e0a39c20dab1",
+   "base": "4751f71191404c0493f1d24ca82448091f2efed0b376e4aa21f9e0a39c20dab1"
+  },
+  "scripts/benchmarks/reference/configs/preparation-fineweb-edu.yaml": {
+   "head": "5ec292d7736b23e1213c716bcad30267a3ee908d639c7bf9f32dd10f2f5a93ea",
+   "base": "5ec292d7736b23e1213c716bcad30267a3ee908d639c7bf9f32dd10f2f5a93ea"
+  },
+  "scripts/benchmarks/reference/configs/qwen3-4b-offline-grpo-1gpu.yaml": {
+   "head": "3a15b9d5f0614b7600fb01f468a6f41c0806e65fef95142aa24b983c988fdd0f",
+   "base": "3a15b9d5f0614b7600fb01f468a6f41c0806e65fef95142aa24b983c988fdd0f"
+  },
+  "scripts/benchmarks/reference/configs/qwen3-4b-sft-1gpu.yaml": {
+   "head": "df85e2d19fbe4bfb1e9d4f42aad19ca94fffb05a69e6c1ec2af8c0b880aa6aac",
+   "base": "df85e2d19fbe4bfb1e9d4f42aad19ca94fffb05a69e6c1ec2af8c0b880aa6aac"
+  },
+  "scripts/benchmarks/reference/configs/qwen3-4b-sft-lora-1gpu.yaml": {
+   "head": "4a12508d23c4207f99ae64e2fab528608a29db33dfae09e80ef49070c0809bb6",
+   "base": "4a12508d23c4207f99ae64e2fab528608a29db33dfae09e80ef49070c0809bb6"
+  },
+  "scripts/benchmarks/reference/configs/qwen3-8b-sft-cp2.yaml": {
+   "head": "4b7328db90f769e26e6956d6de3401767c9bac8fe0562c47bf6874342b0beb63",
+   "base": "4b7328db90f769e26e6956d6de3401767c9bac8fe0562c47bf6874342b0beb63"
+  },
+  "scripts/benchmarks/reference/configs/qwen3-8b-sft-fsdp2.yaml": {
+   "head": "9a06e402ed49f37b62141f681c0e7caf19868bc8094818b4fe0d327d47d25ca6",
+   "base": "9a06e402ed49f37b62141f681c0e7caf19868bc8094818b4fe0d327d47d25ca6"
+  },
+  "scripts/benchmarks/reference/configs/qwen3-8b-sft-tp2.yaml": {
+   "head": "75a1f0c463a7df0c3361802c05679fccc46007933cb2d3ed1e4b8007f0f7cff9",
+   "base": "75a1f0c463a7df0c3361802c05679fccc46007933cb2d3ed1e4b8007f0f7cff9"
+  },
+  "scripts/benchmarks/reference/configs/qwen3.5-35b-a3b-sft-ep8.yaml": {
+   "head": "f953ec11bab510aed4ce3b91fc187b862799dc33b7909445dfb7dc12b19f7dfe",
+   "base": "f953ec11bab510aed4ce3b91fc187b862799dc33b7909445dfb7dc12b19f7dfe"
+  },
+  "scripts/benchmarks/reference/configs/qwen3.5-9b-kto-fsdp2.yaml": {
+   "head": "a4ef6a76e30318b69c83b9c86634add7f658c07307d4c0c0b3062472a099fa1e",
+   "base": "a4ef6a76e30318b69c83b9c86634add7f658c07307d4c0c0b3062472a099fa1e"
+  },
+  "scripts/benchmarks/reference/data.py": {
+   "head": "6612ccef1a3e1f726aaf0b6d9534cae97c51023ac8757ce21a0f581508c74ef8",
+   "base": "6612ccef1a3e1f726aaf0b6d9534cae97c51023ac8757ce21a0f581508c74ef8"
+  },
+  "scripts/benchmarks/reference/host.py": {
+   "head": "5f574446dd8618078d6085160a1425649212ef2df420024234b5b930e5bd33a5",
+   "base": "5f574446dd8618078d6085160a1425649212ef2df420024234b5b930e5bd33a5"
+  },
+  "scripts/benchmarks/reference/judging.py": {
+   "head": "37f3181cfbd2abbc6168be30afe6be374cdb2a24ab9167dcf576d33b9b0ddabc",
+   "base": "37f3181cfbd2abbc6168be30afe6be374cdb2a24ab9167dcf576d33b9b0ddabc"
+  },
+  "scripts/benchmarks/reference/labelled_data.py": {
+   "head": "5f805ca7d197b885c8a89590a7e0ab9441c137e8d6f9771527d6178c18db50bc",
+   "base": "5f805ca7d197b885c8a89590a7e0ab9441c137e8d6f9771527d6178c18db50bc"
+  },
+  "scripts/benchmarks/reference/launching.py": {
+   "head": "c785ce19cb84d6ff03142c3f34a06107cf204883d5682f9ad1bf3f40f166bd77",
+   "base": "c785ce19cb84d6ff03142c3f34a06107cf204883d5682f9ad1bf3f40f166bd77"
+  },
+  "scripts/benchmarks/reference/preference_data.py": {
+   "head": "c7ba841ee4e64ef36878e51173814565fc6e4b5efada06509e70ab75fbfa29e8",
+   "base": "c7ba841ee4e64ef36878e51173814565fc6e4b5efada06509e70ab75fbfa29e8"
+  },
+  "scripts/benchmarks/reference/preparation.py": {
+   "head": "7b361f54f3b362f5756fef895eb0368a9c16bc93c28e42259da9e0ddb1d9f4f4",
+   "base": "7b361f54f3b362f5756fef895eb0368a9c16bc93c28e42259da9e0ddb1d9f4f4"
+  },
+  "scripts/benchmarks/reference/provenance.py": {
+   "head": "6c7d9bda014662c94b3d5c37665bea29c9c1894a8a226fe3866773cb6a84aed6",
+   "base": "6c7d9bda014662c94b3d5c37665bea29c9c1894a8a226fe3866773cb6a84aed6"
+  },
+  "scripts/benchmarks/reference/recording.py": {
+   "head": "da224509c6dd0096b8dc833ed6f301726652babf03cb8a7d6709c4d34ee959db",
+   "base": "da224509c6dd0096b8dc833ed6f301726652babf03cb8a7d6709c4d34ee959db"
+  },
+  "scripts/benchmarks/reference/rl_metrics.py": {
+   "head": "42f6de184b6e1bc6ca88806fdbfbe95035e30c7a191ad3b22b329425c3470f65",
+   "base": "42f6de184b6e1bc6ca88806fdbfbe95035e30c7a191ad3b22b329425c3470f65"
+  },
+  "scripts/benchmarks/reference/rollouts.py": {
+   "head": "94ac934bc24f882aed3ab40bf56e43b8715d9045ec13da1824cb1867c8875a47",
+   "base": "94ac934bc24f882aed3ab40bf56e43b8715d9045ec13da1824cb1867c8875a47"
+  },
+  "scripts/benchmarks/reference/rows.py": {
+   "head": "d04fbde7f6a55e7356676b4d004265532c6cf7c916ae74d4a588922e6e7f9d5a",
+   "base": "d04fbde7f6a55e7356676b4d004265532c6cf7c916ae74d4a588922e6e7f9d5a"
+  },
+  "scripts/benchmarks/reference/rows.yaml": {
+   "head": "dc9b1b2ffb49ab14c8ce13560b874b531c0f62e52acbe5ca483ca8750760e211",
+   "base": "dc9b1b2ffb49ab14c8ce13560b874b531c0f62e52acbe5ca483ca8750760e211"
+  },
+  "tests/common/equivalence/revisions.py": {
+   "head": "34a84b78f94219ccbb5ab2322cba199fb55440cf31d5eed713fb4a019c9def56",
+   "base": "34a84b78f94219ccbb5ab2322cba199fb55440cf31d5eed713fb4a019c9def56"
+  },
+  "tests/common/ports.py": {
+   "head": "d16162ddf249b2407162d50b7ef5f47e7e6e5f07b422445e16ef374e32973507",
+   "base": "d16162ddf249b2407162d50b7ef5f47e7e6e5f07b422445e16ef374e32973507"
+  },
+  "tests/common/repo.py": {
+   "head": "444633217890b095c15027d00621efbdbe227df17014c983c444a9f12e13f608",
+   "base": "444633217890b095c15027d00621efbdbe227df17014c983c444a9f12e13f608"
+  },
+  "scripts/__init__.py": {
+   "head": null,
+   "base": null
+  },
+  "scripts/benchmarks/__init__.py": {
+   "head": null,
+   "base": null
+  },
+  "tests/__init__.py": {
+   "head": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "base": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "tests/common/__init__.py": {
+   "head": "ccc187b4d731f3e83a2a68657efa90df4c737a9022473171892bed340b53cc17",
+   "base": "ccc187b4d731f3e83a2a68657efa90df4c737a9022473171892bed340b53cc17"
+  },
+  "tests/common/equivalence/__init__.py": {
+   "head": "a8abd0f0c4cee2b1019dbc9d2e1fd59e70776412d577852043d578b8551f125d",
+   "base": "a8abd0f0c4cee2b1019dbc9d2e1fd59e70776412d577852043d578b8551f125d"
+  }
+ },
+ "kit_modified": false,
+ "gpu_name": "NVIDIA B300 SXM6 AC",
+ "world_size": 1,
+ "versions": {
+  "cuda": "13.0",
+  "ngc_pytorch": "26.03",
+  "torch": "2.11.0+cu130",
+  "transformers": "5.24.1"
+ },
+ "data_sha256": {
+  "1024": "313bfe2ff1eeeb160b77671cba895ca7af03b32bf690677c4e8800fa3802eb0f",
+  "2048": "0dfd6485e54c0137252569f4d7922b0255c2c3f5389fa91ed337141927012bec",
+  "4096": "23bf9867b820d52e14d26c253c8aa59d031240f31ccdff0e8cfe6c70fcd667f0",
+  "8192": "c944a161205eac5636459ddc0fd0836842a9ae3e833f654f21e6e13164956f18",
+  "16384": "f49262c433774406d387e94bd44a4cd41ff782625d76371f9bd4f9fe070fbbc2",
+  "32768": "e82add88a99ae9cbec6c1204ddc6a841c81488e04e9126e6f64af2177e0303cc"
+ },
+ "repeats": 3,
+ "steps": 25,
+ "seed": 42,
+ "points_complete": true,
+ "points_missing": [],
+ "points_outside_row": [],
+ "row_points": [
+  {
+   "key": "1024x1",
+   "measured": "1024x1",
+   "label": "seq 1k, batch 1"
+  },
+  {
+   "key": "1024xmax",
+   "measured": "1024x32",
+   "label": "seq 1k, largest batch that fits (32)"
+  },
+  {
+   "key": "2048x1",
+   "measured": "2048x1",
+   "label": "seq 2k, batch 1"
+  },
+  {
+   "key": "2048xmax",
+   "measured": "2048x16",
+   "label": "seq 2k, largest batch that fits (16)"
+  },
+  {
+   "key": "4096x1",
+   "measured": "4096x1",
+   "label": "seq 4k, batch 1"
+  },
+  {
+   "key": "4096xmax",
+   "measured": "4096x12",
+   "label": "seq 4k, largest batch that fits (12)"
+  },
+  {
+   "key": "8192x1",
+   "measured": "8192x1",
+   "label": "seq 8k, batch 1"
+  },
+  {
+   "key": "8192xmax",
+   "measured": "8192x6",
+   "label": "seq 8k, largest batch that fits (6)"
+  },
+  {
+   "key": "16384x1",
+   "measured": "16384x1",
+   "label": "seq 16k, batch 1"
+  },
+  {
+   "key": "16384xmax",
+   "measured": "16384x3",
+   "label": "seq 16k, largest batch that fits (3)"
+  },
+  {
+   "key": "32768x1",
+   "measured": "32768x1",
+   "label": "seq 32k, batch 1"
+  },
+  {
+   "key": "32768xmax",
+   "measured": "32768x1",
+   "label": "seq 32k, largest batch that fits (1)"
+  }
+ ],
+ "max_batch": [
+  {
+   "seq": 1024,
+   "found": 32,
+   "max_batch_tokens": 65536,
+   "probes": [
+    {
+     "batch": 1,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/1024x1"
+    },
+    {
+     "batch": 2,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/1024x2"
+    },
+    {
+     "batch": 4,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/1024x4"
+    },
+    {
+     "batch": 8,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/1024x8"
+    },
+    {
+     "batch": 16,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/1024x16"
+    },
+    {
+     "batch": 32,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/1024x32"
+    }
+   ]
+  },
+  {
+   "seq": 2048,
+   "found": 16,
+   "max_batch_tokens": 65536,
+   "probes": [
+    {
+     "batch": 1,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/2048x1"
+    },
+    {
+     "batch": 2,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/2048x2"
+    },
+    {
+     "batch": 4,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/2048x4"
+    },
+    {
+     "batch": 8,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/2048x8"
+    },
+    {
+     "batch": 16,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/2048x16"
+    },
+    {
+     "batch": 32,
+     "outcome": "does not fit",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/2048x32"
+    }
+   ]
+  },
+  {
+   "seq": 4096,
+   "found": 12,
+   "max_batch_tokens": 65536,
+   "probes": [
+    {
+     "batch": 1,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/4096x1"
+    },
+    {
+     "batch": 2,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/4096x2"
+    },
+    {
+     "batch": 4,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/4096x4"
+    },
+    {
+     "batch": 8,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/4096x8"
+    },
+    {
+     "batch": 16,
+     "outcome": "does not fit",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/4096x16"
+    },
+    {
+     "batch": 12,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/4096x12"
+    }
+   ]
+  },
+  {
+   "seq": 8192,
+   "found": 6,
+   "max_batch_tokens": 65536,
+   "probes": [
+    {
+     "batch": 1,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/8192x1"
+    },
+    {
+     "batch": 2,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/8192x2"
+    },
+    {
+     "batch": 4,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/8192x4"
+    },
+    {
+     "batch": 8,
+     "outcome": "does not fit",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/8192x8"
+    },
+    {
+     "batch": 6,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/8192x6"
+    },
+    {
+     "batch": 7,
+     "outcome": "does not fit",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/8192x7"
+    }
+   ]
+  },
+  {
+   "seq": 16384,
+   "found": 3,
+   "max_batch_tokens": 65536,
+   "probes": [
+    {
+     "batch": 1,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/16384x1"
+    },
+    {
+     "batch": 2,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/16384x2"
+    },
+    {
+     "batch": 4,
+     "outcome": "does not fit",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/16384x4"
+    },
+    {
+     "batch": 3,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/16384x3"
+    }
+   ]
+  },
+  {
+   "seq": 32768,
+   "found": 1,
+   "max_batch_tokens": 65536,
+   "probes": [
+    {
+     "batch": 1,
+     "outcome": "fits",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/32768x1"
+    },
+    {
+     "batch": 2,
+     "outcome": "does not fit",
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/max-batch/32768x2"
+    }
+   ]
+  }
+ ],
+ "points": [
+  {
+   "point": "seq 1k, batch 1",
+   "key": "1024x1",
+   "fit_problems": [],
+   "base_fits": true,
+   "base_peak_allocated_gib": 53.581629276275635,
+   "head_fits": true,
+   "head_peak_allocated_gib": 50.200600147247314,
+   "base_rate": 1158.0329945833194,
+   "base_repeats": [
+    1191.3801955605811,
+    1158.0329945833194,
+    1154.169323077224
+   ],
+   "base_time_to_first_step_s": 54.51802468299866,
+   "base_time_to_window_s": 58.04387903213501,
+   "base_step1_grad_norm": 0.7889503836631775,
+   "base_step1_grad_norm_range": [
+    0.7889503836631775,
+    0.7889503836631775
+   ],
+   "base_launches": [
+    {
+     "tokens_per_second_per_gpu": 1191.3801955605811,
+     "peak_mem_allocated_gib": 53.581629276275635,
+     "peak_mem_reserved_gib": 54.099609375,
+     "time_to_first_step_s": 54.51802468299866,
+     "time_to_window_s": 58.04387903213501,
+     "step1_loss": 1.275915265083313,
+     "loss_mean": 0.7973886094987392,
+     "step1_grad_norm": 0.7889503836631775,
+     "grad_norm_median": 0.4397963732481003,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/1024x1/base-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 1158.0329945833194,
+     "peak_mem_allocated_gib": 53.581629276275635,
+     "peak_mem_reserved_gib": 54.060546875,
+     "time_to_first_step_s": 54.66689443588257,
+     "time_to_window_s": 58.16458344459534,
+     "step1_loss": 1.275915265083313,
+     "loss_mean": 0.7973886094987392,
+     "step1_grad_norm": 0.7889503836631775,
+     "grad_norm_median": 0.4397963732481003,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/1024x1/base-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 1154.169323077224,
+     "peak_mem_allocated_gib": 53.581629276275635,
+     "peak_mem_reserved_gib": 54.138671875,
+     "time_to_first_step_s": 54.31833052635193,
+     "time_to_window_s": 57.79918813705444,
+     "step1_loss": 1.275915265083313,
+     "loss_mean": 0.7973886094987392,
+     "step1_grad_norm": 0.7889503836631775,
+     "grad_norm_median": 0.4397963732481003,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/1024x1/base-3"
+    }
+   ],
+   "head_rate": 6780.9878619683595,
+   "head_repeats": [
+    6757.640544594283,
+    6780.9878619683595,
+    6856.434898099767
+   ],
+   "head_time_to_first_step_s": 49.76974558830261,
+   "head_time_to_window_s": 53.48211860656738,
+   "head_step1_grad_norm": 0.5517125129699707,
+   "head_step1_grad_norm_range": [
+    0.5517125129699707,
+    0.5517125129699707
+   ],
+   "head_launches": [
+    {
+     "tokens_per_second_per_gpu": 6757.640544594283,
+     "peak_mem_allocated_gib": 50.200600147247314,
+     "peak_mem_reserved_gib": 50.525390625,
+     "time_to_first_step_s": 49.76974558830261,
+     "time_to_window_s": 53.48211860656738,
+     "step1_loss": 1.279107689857483,
+     "loss_mean": 0.7955866791307926,
+     "step1_grad_norm": 0.5517125129699707,
+     "grad_norm_median": 0.42840714752674103,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/1024x1/head-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 6780.9878619683595,
+     "peak_mem_allocated_gib": 50.200600147247314,
+     "peak_mem_reserved_gib": 50.466796875,
+     "time_to_first_step_s": 51.0849289894104,
+     "time_to_window_s": 54.971601724624634,
+     "step1_loss": 1.279107689857483,
+     "loss_mean": 0.7947439427177111,
+     "step1_grad_norm": 0.5517125129699707,
+     "grad_norm_median": 0.4260781705379486,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/1024x1/head-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 6856.434898099767,
+     "peak_mem_allocated_gib": 50.200600147247314,
+     "peak_mem_reserved_gib": 50.525390625,
+     "time_to_first_step_s": 48.64624381065369,
+     "time_to_window_s": 52.17485451698303,
+     "step1_loss": 1.279107689857483,
+     "loss_mean": 0.7947439427177111,
+     "step1_grad_norm": 0.5517125129699707,
+     "grad_norm_median": 0.4260781705379486,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/1024x1/head-3"
+    }
+   ],
+   "noise_margin": 0.02913863157301302,
+   "within_noise": false,
+   "speedup": 5.855608513476145,
+   "checks": {
+    "finite_loss": {
+     "pass": true,
+     "problems": []
+    },
+    "batch_digests": {
+     "pass": true,
+     "problems": []
+    },
+    "order": {
+     "pass": true,
+     "repeats": {}
+    },
+    "data": {
+     "pass": true,
+     "repeats": {}
+    },
+    "step1_loss": {
+     "head": [
+      1.279107689857483,
+      1.279107689857483,
+      1.279107689857483
+     ],
+     "band": [
+      1.26315611243248,
+      1.288674417734146
+     ],
+     "outside": [],
+     "pass": true
+    },
+    "loss_band": {
+     "pass": true,
+     "outside": []
+    },
+    "loss_mean": {
+     "pass": true,
+     "base_mean": 0.7973886094987392,
+     "head_mean": 0.7950248548554049,
+     "allowed": 0.003986943047493696,
+     "outside": []
+    }
+   },
+   "printed": {
+    "update": {
+     "pass": true,
+     "problems": [],
+     "stepped_parameters": {
+      "base": 240,
+      "head": 240
+     }
+    }
+   }
+  },
+  {
+   "point": "seq 1k, batch 32",
+   "key": "1024x32",
+   "fit_problems": [],
+   "base_fits": true,
+   "base_peak_allocated_gib": 189.02368783950806,
+   "head_fits": true,
+   "head_peak_allocated_gib": 230.71120023727417,
+   "base_rate": 3372.3220414628872,
+   "base_repeats": [
+    3377.012837619186,
+    3371.0543643793853,
+    3372.3220414628872
+   ],
+   "base_time_to_first_step_s": 64.21431493759155,
+   "base_time_to_window_s": 102.97040271759033,
+   "base_step1_grad_norm": 0.24340657889842987,
+   "base_step1_grad_norm_range": [
+    0.24340657889842987,
+    0.24340657889842987
+   ],
+   "base_launches": [
+    {
+     "tokens_per_second_per_gpu": 3377.012837619186,
+     "peak_mem_allocated_gib": 189.02368783950806,
+     "peak_mem_reserved_gib": 202.833984375,
+     "time_to_first_step_s": 64.21431493759155,
+     "time_to_window_s": 102.97040271759033,
+     "step1_loss": 0.9425386190414429,
+     "loss_mean": 0.9229840487241745,
+     "step1_grad_norm": 0.24340657889842987,
+     "grad_norm_median": 0.12879709154367447,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/1024x32/base-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 3371.0543643793853,
+     "peak_mem_allocated_gib": 189.02368783950806,
+     "peak_mem_reserved_gib": 202.853515625,
+     "time_to_first_step_s": 65.56761980056763,
+     "time_to_window_s": 104.35333156585693,
+     "step1_loss": 0.9425386190414429,
+     "loss_mean": 0.9229840487241745,
+     "step1_grad_norm": 0.24340657889842987,
+     "grad_norm_median": 0.12879709154367447,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/1024x32/base-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 3372.3220414628872,
+     "peak_mem_allocated_gib": 189.02368783950806,
+     "peak_mem_reserved_gib": 202.794921875,
+     "time_to_first_step_s": 64.02708506584167,
+     "time_to_window_s": 102.81019306182861,
+     "step1_loss": 0.9425386190414429,
+     "loss_mean": 0.9229840487241745,
+     "step1_grad_norm": 0.24340657889842987,
+     "grad_norm_median": 0.12879709154367447,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/1024x32/base-3"
+    }
+   ],
+   "head_rate": 16545.555755586603,
+   "head_repeats": [
+    16564.8478482383,
+    16545.555755586603,
+    16542.918420055707
+   ],
+   "head_time_to_first_step_s": 52.9690375328064,
+   "head_time_to_window_s": 60.985368967056274,
+   "head_step1_grad_norm": 0.24466170370578766,
+   "head_step1_grad_norm_range": [
+    0.24461230635643005,
+    0.2447993904352188
+   ],
+   "head_launches": [
+    {
+     "tokens_per_second_per_gpu": 16564.8478482383,
+     "peak_mem_allocated_gib": 230.71120023727417,
+     "peak_mem_reserved_gib": 231.607421875,
+     "time_to_first_step_s": 54.79737830162048,
+     "time_to_window_s": 62.80206894874573,
+     "step1_loss": 0.9390889406204224,
+     "loss_mean": 0.9228170265754064,
+     "step1_grad_norm": 0.24466170370578766,
+     "grad_norm_median": 0.12816011905670166,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/1024x32/head-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 16545.555755586603,
+     "peak_mem_allocated_gib": 230.71120023727417,
+     "peak_mem_reserved_gib": 231.607421875,
+     "time_to_first_step_s": 52.9690375328064,
+     "time_to_window_s": 60.985368967056274,
+     "step1_loss": 0.9390889406204224,
+     "loss_mean": 0.9231793979803721,
+     "step1_grad_norm": 0.24461230635643005,
+     "grad_norm_median": 0.13005796074867249,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/1024x32/head-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 16542.918420055707,
+     "peak_mem_allocated_gib": 230.71120023727417,
+     "peak_mem_reserved_gib": 231.607421875,
+     "time_to_first_step_s": 52.732510805130005,
+     "time_to_window_s": 60.747443199157715,
+     "step1_loss": 0.9390889406204224,
+     "loss_mean": 0.9233462934692701,
+     "step1_grad_norm": 0.2447993904352188,
+     "grad_norm_median": 0.14085401594638824,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/1024x32/head-3"
+    }
+   ],
+   "noise_margin": 0.01,
+   "within_noise": false,
+   "speedup": 4.906279872490846,
+   "checks": {
+    "finite_loss": {
+     "pass": true,
+     "problems": []
+    },
+    "batch_digests": {
+     "pass": true,
+     "problems": []
+    },
+    "order": {
+     "pass": true,
+     "repeats": {}
+    },
+    "data": {
+     "pass": true,
+     "repeats": {}
+    },
+    "step1_loss": {
+     "head": [
+      0.9390889406204224,
+      0.9390889406204224,
+      0.9390889406204224
+     ],
+     "band": [
+      0.9331132328510284,
+      0.9519640052318573
+     ],
+     "outside": [],
+     "pass": true
+    },
+    "loss_band": {
+     "pass": true,
+     "outside": []
+    },
+    "loss_mean": {
+     "pass": true,
+     "base_mean": 0.9229840487241745,
+     "head_mean": 0.9231142393416829,
+     "allowed": 0.004614920243620872,
+     "outside": []
+    }
+   },
+   "printed": {
+    "update": {
+     "pass": true,
+     "problems": [],
+     "stepped_parameters": {
+      "base": 240,
+      "head": 240
+     }
+    }
+   }
+  },
+  {
+   "point": "seq 2k, batch 1",
+   "key": "2048x1",
+   "fit_problems": [],
+   "base_fits": true,
+   "base_peak_allocated_gib": 57.95073175430298,
+   "head_fits": true,
+   "head_peak_allocated_gib": 58.69889545440674,
+   "base_rate": 2396.0375619607285,
+   "base_repeats": [
+    2416.214153304603,
+    2391.6486343648367,
+    2396.0375619607285
+   ],
+   "base_time_to_first_step_s": 54.42135310173035,
+   "base_time_to_window_s": 57.75451302528381,
+   "base_step1_grad_norm": 0.42506617307662964,
+   "base_step1_grad_norm_range": [
+    0.42506617307662964,
+    0.42506617307662964
+   ],
+   "base_launches": [
+    {
+     "tokens_per_second_per_gpu": 2416.214153304603,
+     "peak_mem_allocated_gib": 57.95073175430298,
+     "peak_mem_reserved_gib": 58.888671875,
+     "time_to_first_step_s": 54.42135310173035,
+     "time_to_window_s": 57.75451302528381,
+     "step1_loss": 1.4017808437347412,
+     "loss_mean": 0.8743935823440552,
+     "step1_grad_norm": 0.42506617307662964,
+     "grad_norm_median": 0.29808013141155243,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/2048x1/base-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 2391.6486343648367,
+     "peak_mem_allocated_gib": 57.95073175430298,
+     "peak_mem_reserved_gib": 58.869140625,
+     "time_to_first_step_s": 55.29295611381531,
+     "time_to_window_s": 58.85975456237793,
+     "step1_loss": 1.4017808437347412,
+     "loss_mean": 0.8743935823440552,
+     "step1_grad_norm": 0.42506617307662964,
+     "grad_norm_median": 0.29808013141155243,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/2048x1/base-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 2396.0375619607285,
+     "peak_mem_allocated_gib": 57.95073175430298,
+     "peak_mem_reserved_gib": 58.869140625,
+     "time_to_first_step_s": 54.21255445480347,
+     "time_to_window_s": 57.599141120910645,
+     "step1_loss": 1.4017808437347412,
+     "loss_mean": 0.8743935823440552,
+     "step1_grad_norm": 0.42506617307662964,
+     "grad_norm_median": 0.29808013141155243,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/2048x1/base-3"
+    }
+   ],
+   "head_rate": 10962.17411709204,
+   "head_repeats": [
+    10962.17411709204,
+    10968.79704243289,
+    10929.813027279688
+   ],
+   "head_time_to_first_step_s": 49.272178411483765,
+   "head_time_to_window_s": 54.31261157989502,
+   "head_step1_grad_norm": 0.39927399158477783,
+   "head_step1_grad_norm_range": [
+    0.3983785808086395,
+    0.39942222833633423
+   ],
+   "head_launches": [
+    {
+     "tokens_per_second_per_gpu": 10962.17411709204,
+     "peak_mem_allocated_gib": 58.69889545440674,
+     "peak_mem_reserved_gib": 58.796875,
+     "time_to_first_step_s": 50.35133981704712,
+     "time_to_window_s": 55.03477358818054,
+     "step1_loss": 1.399655818939209,
+     "loss_mean": 0.873296432197094,
+     "step1_grad_norm": 0.39942222833633423,
+     "grad_norm_median": 0.283413827419281,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/2048x1/head-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 10968.79704243289,
+     "peak_mem_allocated_gib": 58.69889545440674,
+     "peak_mem_reserved_gib": 58.796875,
+     "time_to_first_step_s": 49.272178411483765,
+     "time_to_window_s": 54.31261157989502,
+     "step1_loss": 1.399655818939209,
+     "loss_mean": 0.8733257688581944,
+     "step1_grad_norm": 0.3983785808086395,
+     "grad_norm_median": 0.30707626044750214,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/2048x1/head-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 10929.813027279688,
+     "peak_mem_allocated_gib": 58.69889545440674,
+     "peak_mem_reserved_gib": 58.796875,
+     "time_to_first_step_s": 49.263946771621704,
+     "time_to_window_s": 53.55076837539673,
+     "step1_loss": 1.399655818939209,
+     "loss_mean": 0.8732671725253264,
+     "step1_grad_norm": 0.39927399158477783,
+     "grad_norm_median": 0.29574739933013916,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/2048x1/head-3"
+    }
+   ],
+   "noise_margin": 0.01,
+   "within_noise": false,
+   "speedup": 4.575126154583929,
+   "checks": {
+    "finite_loss": {
+     "pass": true,
+     "problems": []
+    },
+    "batch_digests": {
+     "pass": true,
+     "problems": []
+    },
+    "order": {
+     "pass": true,
+     "repeats": {}
+    },
+    "data": {
+     "pass": true,
+     "repeats": {}
+    },
+    "step1_loss": {
+     "head": [
+      1.399655818939209,
+      1.399655818939209,
+      1.399655818939209
+     ],
+     "band": [
+      1.3877630352973938,
+      1.4157986521720887
+     ],
+     "outside": [],
+     "pass": true
+    },
+    "loss_band": {
+     "pass": true,
+     "outside": []
+    },
+    "loss_mean": {
+     "pass": true,
+     "base_mean": 0.8743935823440552,
+     "head_mean": 0.8732964578602048,
+     "allowed": 0.004371967911720276,
+     "outside": []
+    }
+   },
+   "printed": {
+    "update": {
+     "pass": true,
+     "problems": [],
+     "stepped_parameters": {
+      "base": 240,
+      "head": 240
+     }
+    }
+   }
+  },
+  {
+   "point": "seq 2k, batch 16",
+   "key": "2048x16",
+   "fit_problems": [],
+   "base_fits": true,
+   "base_peak_allocated_gib": 189.02363443374634,
+   "head_fits": true,
+   "head_peak_allocated_gib": 232.88653898239136,
+   "base_rate": 3822.7877513529197,
+   "base_repeats": [
+    3823.342501556709,
+    3822.7877513529197,
+    3822.7718266360366
+   ],
+   "base_time_to_first_step_s": 62.8822922706604,
+   "base_time_to_window_s": 97.2211856842041,
+   "base_step1_grad_norm": 0.21393562853336334,
+   "base_step1_grad_norm_range": [
+    0.21393562853336334,
+    0.21393562853336334
+   ],
+   "base_launches": [
+    {
+     "tokens_per_second_per_gpu": 3823.342501556709,
+     "peak_mem_allocated_gib": 189.02363443374634,
+     "peak_mem_reserved_gib": 202.541015625,
+     "time_to_first_step_s": 62.90409064292908,
+     "time_to_window_s": 97.23275470733643,
+     "step1_loss": 0.9707269668579102,
+     "loss_mean": 0.9162898858388265,
+     "step1_grad_norm": 0.21393562853336334,
+     "grad_norm_median": 0.11154136061668396,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/2048x16/base-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 3822.7877513529197,
+     "peak_mem_allocated_gib": 189.02363443374634,
+     "peak_mem_reserved_gib": 202.734375,
+     "time_to_first_step_s": 62.46919584274292,
+     "time_to_window_s": 96.78844690322876,
+     "step1_loss": 0.9707269668579102,
+     "loss_mean": 0.9162898858388265,
+     "step1_grad_norm": 0.21393562853336334,
+     "grad_norm_median": 0.11154136061668396,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/2048x16/base-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 3822.7718266360366,
+     "peak_mem_allocated_gib": 189.02363443374634,
+     "peak_mem_reserved_gib": 202.5390625,
+     "time_to_first_step_s": 62.8822922706604,
+     "time_to_window_s": 97.2211856842041,
+     "step1_loss": 0.9707269668579102,
+     "loss_mean": 0.9162898858388265,
+     "step1_grad_norm": 0.21393562853336334,
+     "grad_norm_median": 0.11154136061668396,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/2048x16/base-3"
+    }
+   ],
+   "head_rate": 15492.821114960085,
+   "head_repeats": [
+    15487.773937027318,
+    15493.815883269172,
+    15492.821114960085
+   ],
+   "head_time_to_first_step_s": 51.916577100753784,
+   "head_time_to_window_s": 60.45066595077515,
+   "head_step1_grad_norm": 0.21112024784088135,
+   "head_step1_grad_norm_range": [
+    0.21110570430755615,
+    0.21120843291282654
+   ],
+   "head_launches": [
+    {
+     "tokens_per_second_per_gpu": 15487.773937027318,
+     "peak_mem_allocated_gib": 232.88653898239136,
+     "peak_mem_reserved_gib": 233.580078125,
+     "time_to_first_step_s": 51.78015995025635,
+     "time_to_window_s": 60.33683633804321,
+     "step1_loss": 0.9688323140144348,
+     "loss_mean": 0.9161837721864382,
+     "step1_grad_norm": 0.21112024784088135,
+     "grad_norm_median": 0.10375422611832619,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/2048x16/head-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 15493.815883269172,
+     "peak_mem_allocated_gib": 232.88653898239136,
+     "peak_mem_reserved_gib": 233.541015625,
+     "time_to_first_step_s": 52.05818438529968,
+     "time_to_window_s": 60.595229148864746,
+     "step1_loss": 0.9688323140144348,
+     "loss_mean": 0.9163218662142754,
+     "step1_grad_norm": 0.21110570430755615,
+     "grad_norm_median": 0.10483221709728241,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/2048x16/head-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 15492.821114960085,
+     "peak_mem_allocated_gib": 232.88653898239136,
+     "peak_mem_reserved_gib": 233.541015625,
+     "time_to_first_step_s": 51.916577100753784,
+     "time_to_window_s": 60.45066595077515,
+     "step1_loss": 0.9688323140144348,
+     "loss_mean": 0.9164560884237289,
+     "step1_grad_norm": 0.21120843291282654,
+     "grad_norm_median": 0.12546417489647865,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/2048x16/head-3"
+    }
+   ],
+   "noise_margin": 0.01,
+   "within_noise": false,
+   "speedup": 4.052754723166891,
+   "checks": {
+    "finite_loss": {
+     "pass": true,
+     "problems": []
+    },
+    "batch_digests": {
+     "pass": true,
+     "problems": []
+    },
+    "order": {
+     "pass": true,
+     "repeats": {}
+    },
+    "data": {
+     "pass": true,
+     "repeats": {}
+    },
+    "step1_loss": {
+     "head": [
+      0.9688323140144348,
+      0.9688323140144348,
+      0.9688323140144348
+     ],
+     "band": [
+      0.961019697189331,
+      0.9804342365264893
+     ],
+     "outside": [],
+     "pass": true
+    },
+    "loss_band": {
+     "pass": true,
+     "outside": []
+    },
+    "loss_mean": {
+     "pass": true,
+     "base_mean": 0.9162898858388265,
+     "head_mean": 0.9163205756081475,
+     "allowed": 0.004581449429194133,
+     "outside": []
+    }
+   },
+   "printed": {
+    "update": {
+     "pass": true,
+     "problems": [],
+     "stepped_parameters": {
+      "base": 240,
+      "head": 240
+     }
+    }
+   }
+  },
+  {
+   "point": "seq 4k, batch 1",
+   "key": "4096x1",
+   "fit_problems": [],
+   "base_fits": true,
+   "base_peak_allocated_gib": 66.68895196914673,
+   "head_fits": true,
+   "head_peak_allocated_gib": 78.61726093292236,
+   "base_rate": 3780.0326977227205,
+   "base_repeats": [
+    3780.0326977227205,
+    3787.6572047630275,
+    3777.465275229337
+   ],
+   "base_time_to_first_step_s": 54.85870003700256,
+   "base_time_to_window_s": 59.16537642478943,
+   "base_step1_grad_norm": 0.26377180218696594,
+   "base_step1_grad_norm_range": [
+    0.26377180218696594,
+    0.26377180218696594
+   ],
+   "base_launches": [
+    {
+     "tokens_per_second_per_gpu": 3780.0326977227205,
+     "peak_mem_allocated_gib": 66.68895196914673,
+     "peak_mem_reserved_gib": 68.4609375,
+     "time_to_first_step_s": 54.457056283950806,
+     "time_to_window_s": 58.84510016441345,
+     "step1_loss": 1.212822675704956,
+     "loss_mean": 0.8451766843597094,
+     "step1_grad_norm": 0.26377180218696594,
+     "grad_norm_median": 0.2046462520956993,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/4096x1/base-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 3787.6572047630275,
+     "peak_mem_allocated_gib": 66.68895196914673,
+     "peak_mem_reserved_gib": 68.44140625,
+     "time_to_first_step_s": 54.85870003700256,
+     "time_to_window_s": 59.16537642478943,
+     "step1_loss": 1.212822675704956,
+     "loss_mean": 0.8451766843597094,
+     "step1_grad_norm": 0.26377180218696594,
+     "grad_norm_median": 0.2046462520956993,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/4096x1/base-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 3777.465275229337,
+     "peak_mem_allocated_gib": 66.68895196914673,
+     "peak_mem_reserved_gib": 68.48046875,
+     "time_to_first_step_s": 54.95208764076233,
+     "time_to_window_s": 59.314316749572754,
+     "step1_loss": 1.212822675704956,
+     "loss_mean": 0.8451766843597094,
+     "step1_grad_norm": 0.26377180218696594,
+     "grad_norm_median": 0.2046462520956993,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/4096x1/base-3"
+    }
+   ],
+   "head_rate": 13769.755817829113,
+   "head_repeats": [
+    13769.755817829113,
+    13802.41833537064,
+    13705.728554147116
+   ],
+   "head_time_to_first_step_s": 49.475589752197266,
+   "head_time_to_window_s": 55.20758938789368,
+   "head_step1_grad_norm": 0.24749796092510223,
+   "head_step1_grad_norm_range": [
+    0.24743729829788208,
+    0.2475592941045761
+   ],
+   "head_launches": [
+    {
+     "tokens_per_second_per_gpu": 13769.755817829113,
+     "peak_mem_allocated_gib": 78.61726093292236,
+     "peak_mem_reserved_gib": 78.7734375,
+     "time_to_first_step_s": 49.79291486740112,
+     "time_to_window_s": 55.69762110710144,
+     "step1_loss": 1.2107644081115723,
+     "loss_mean": 0.8450582151611646,
+     "step1_grad_norm": 0.24743729829788208,
+     "grad_norm_median": 0.203827865421772,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/4096x1/head-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 13802.41833537064,
+     "peak_mem_allocated_gib": 78.61726093292236,
+     "peak_mem_reserved_gib": 78.7734375,
+     "time_to_first_step_s": 49.475589752197266,
+     "time_to_window_s": 55.20758938789368,
+     "step1_loss": 1.2107644081115723,
+     "loss_mean": 0.8464915206034979,
+     "step1_grad_norm": 0.2475592941045761,
+     "grad_norm_median": 0.21114016324281693,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/4096x1/head-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 13705.728554147116,
+     "peak_mem_allocated_gib": 78.61726093292236,
+     "peak_mem_reserved_gib": 78.75390625,
+     "time_to_first_step_s": 48.53158617019653,
+     "time_to_window_s": 55.05860924720764,
+     "step1_loss": 1.2107644081115723,
+     "loss_mean": 0.8455894266565641,
+     "step1_grad_norm": 0.24749796092510223,
+     "grad_norm_median": 0.20548758655786514,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/4096x1/head-3"
+    }
+   ],
+   "noise_margin": 0.01,
+   "within_noise": false,
+   "speedup": 3.642761033819813,
+   "checks": {
+    "finite_loss": {
+     "pass": true,
+     "problems": []
+    },
+    "batch_digests": {
+     "pass": true,
+     "problems": []
+    },
+    "order": {
+     "pass": true,
+     "repeats": {}
+    },
+    "data": {
+     "pass": true,
+     "repeats": {}
+    },
+    "step1_loss": {
+     "head": [
+      1.2107644081115723,
+      1.2107644081115723,
+      1.2107644081115723
+     ],
+     "band": [
+      1.2006944489479066,
+      1.2249509024620056
+     ],
+     "outside": [],
+     "pass": true
+    },
+    "loss_band": {
+     "pass": true,
+     "outside": []
+    },
+    "loss_mean": {
+     "pass": true,
+     "base_mean": 0.8451766843597094,
+     "head_mean": 0.8457130541404089,
+     "allowed": 0.004225883421798547,
+     "outside": []
+    }
+   },
+   "printed": {
+    "update": {
+     "pass": true,
+     "problems": [],
+     "stepped_parameters": {
+      "base": 240,
+      "head": 240
+     }
+    }
+   }
+  },
+  {
+   "point": "seq 4k, batch 12",
+   "key": "4096x12",
+   "fit_problems": [],
+   "base_fits": true,
+   "base_peak_allocated_gib": 258.9293351173401,
+   "head_fits": true,
+   "head_peak_allocated_gib": 218.1147656440735,
+   "base_rate": 3900.538717940083,
+   "base_repeats": [
+    3900.630008153662,
+    3900.3928316492343,
+    3900.538717940083
+   ],
+   "base_time_to_first_step_s": 67.56413340568542,
+   "base_time_to_window_s": 120.33016228675842,
+   "base_step1_grad_norm": 0.20291996002197266,
+   "base_step1_grad_norm_range": [
+    0.20291996002197266,
+    0.20291996002197266
+   ],
+   "base_launches": [
+    {
+     "tokens_per_second_per_gpu": 3900.630008153662,
+     "peak_mem_allocated_gib": 258.9293351173401,
+     "peak_mem_reserved_gib": 261.283203125,
+     "time_to_first_step_s": 67.3144805431366,
+     "time_to_window_s": 120.154061794281,
+     "step1_loss": 0.9681373834609985,
+     "loss_mean": 0.8913042917847633,
+     "step1_grad_norm": 0.20291996002197266,
+     "grad_norm_median": 0.08310498669743538,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/4096x12/base-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 3900.3928316492343,
+     "peak_mem_allocated_gib": 258.9293351173401,
+     "peak_mem_reserved_gib": 261.322265625,
+     "time_to_first_step_s": 67.72731041908264,
+     "time_to_window_s": 120.70288968086243,
+     "step1_loss": 0.9681373834609985,
+     "loss_mean": 0.8913042917847633,
+     "step1_grad_norm": 0.20291996002197266,
+     "grad_norm_median": 0.08310498669743538,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/4096x12/base-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 3900.538717940083,
+     "peak_mem_allocated_gib": 258.9293351173401,
+     "peak_mem_reserved_gib": 261.283203125,
+     "time_to_first_step_s": 67.56413340568542,
+     "time_to_window_s": 120.33016228675842,
+     "step1_loss": 0.9681373834609985,
+     "loss_mean": 0.8913042917847633,
+     "step1_grad_norm": 0.20291996002197266,
+     "grad_norm_median": 0.08310498669743538,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/4096x12/base-3"
+    }
+   ],
+   "head_rate": 14574.718281545496,
+   "head_repeats": [
+    14579.813045007706,
+    14574.718281545496,
+    14573.29387030842
+   ],
+   "head_time_to_first_step_s": 53.063395738601685,
+   "head_time_to_window_s": 66.78124713897705,
+   "head_step1_grad_norm": 0.20061856508255005,
+   "head_step1_grad_norm_range": [
+    0.20058315992355347,
+    0.20062386989593506
+   ],
+   "head_launches": [
+    {
+     "tokens_per_second_per_gpu": 14579.813045007706,
+     "peak_mem_allocated_gib": 218.1147656440735,
+     "peak_mem_reserved_gib": 220.580078125,
+     "time_to_first_step_s": 52.960031032562256,
+     "time_to_window_s": 66.55007672309875,
+     "step1_loss": 0.9664362668991089,
+     "loss_mean": 0.8917983174324036,
+     "step1_grad_norm": 0.20061856508255005,
+     "grad_norm_median": 0.08189547434449196,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/4096x12/head-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 14574.718281545496,
+     "peak_mem_allocated_gib": 218.1147656440735,
+     "peak_mem_reserved_gib": 221.048828125,
+     "time_to_first_step_s": 53.4925320148468,
+     "time_to_window_s": 67.0531439781189,
+     "step1_loss": 0.9664362668991089,
+     "loss_mean": 0.8918991809089979,
+     "step1_grad_norm": 0.20062386989593506,
+     "grad_norm_median": 0.08719335868954659,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/4096x12/head-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 14573.29387030842,
+     "peak_mem_allocated_gib": 218.1147656440735,
+     "peak_mem_reserved_gib": 220.794921875,
+     "time_to_first_step_s": 53.063395738601685,
+     "time_to_window_s": 66.78124713897705,
+     "step1_loss": 0.9664362668991089,
+     "loss_mean": 0.8936169644196829,
+     "step1_grad_norm": 0.20058315992355347,
+     "grad_norm_median": 0.08934958279132843,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/4096x12/head-3"
+    }
+   ],
+   "noise_margin": 0.01,
+   "within_noise": false,
+   "speedup": 3.736591105867182,
+   "checks": {
+    "finite_loss": {
+     "pass": true,
+     "problems": []
+    },
+    "batch_digests": {
+     "pass": true,
+     "problems": []
+    },
+    "order": {
+     "pass": true,
+     "repeats": {}
+    },
+    "data": {
+     "pass": true,
+     "repeats": {}
+    },
+    "step1_loss": {
+     "head": [
+      0.9664362668991089,
+      0.9664362668991089,
+      0.9664362668991089
+     ],
+     "band": [
+      0.9584560096263885,
+      0.9778187572956085
+     ],
+     "outside": [],
+     "pass": true
+    },
+    "loss_band": {
+     "pass": true,
+     "outside": []
+    },
+    "loss_mean": {
+     "pass": true,
+     "base_mean": 0.8913042917847633,
+     "head_mean": 0.8924381542536949,
+     "allowed": 0.004456521458923817,
+     "outside": []
+    }
+   },
+   "printed": {
+    "update": {
+     "pass": true,
+     "problems": [],
+     "stepped_parameters": {
+      "base": 240,
+      "head": 240
+     }
+    }
+   }
+  },
+  {
+   "point": "seq 8k, batch 1",
+   "key": "8192x1",
+   "fit_problems": [],
+   "base_fits": true,
+   "base_peak_allocated_gib": 84.16543817520142,
+   "head_fits": true,
+   "head_peak_allocated_gib": 121.1128478050232,
+   "base_rate": 3923.8656015831993,
+   "base_repeats": [
+    3925.1397646892838,
+    3923.8656015831993,
+    3922.30969427588
+   ],
+   "base_time_to_first_step_s": 55.82599878311157,
+   "base_time_to_window_s": 64.22247672080994,
+   "base_step1_grad_norm": 0.19599948823451996,
+   "base_step1_grad_norm_range": [
+    0.19599948823451996,
+    0.19599948823451996
+   ],
+   "base_launches": [
+    {
+     "tokens_per_second_per_gpu": 3925.1397646892838,
+     "peak_mem_allocated_gib": 84.16543817520142,
+     "peak_mem_reserved_gib": 87.6484375,
+     "time_to_first_step_s": 55.41268730163574,
+     "time_to_window_s": 63.781201124191284,
+     "step1_loss": 1.0794854164123535,
+     "loss_mean": 0.8509533305962881,
+     "step1_grad_norm": 0.19599948823451996,
+     "grad_norm_median": 0.15208221226930618,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/8192x1/base-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 3923.8656015831993,
+     "peak_mem_allocated_gib": 84.16543817520142,
+     "peak_mem_reserved_gib": 87.66796875,
+     "time_to_first_step_s": 55.82599878311157,
+     "time_to_window_s": 64.22247672080994,
+     "step1_loss": 1.0794854164123535,
+     "loss_mean": 0.8509533305962881,
+     "step1_grad_norm": 0.19599948823451996,
+     "grad_norm_median": 0.15208221226930618,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/8192x1/base-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 3922.30969427588,
+     "peak_mem_allocated_gib": 84.16543817520142,
+     "peak_mem_reserved_gib": 87.66796875,
+     "time_to_first_step_s": 56.618037939071655,
+     "time_to_window_s": 64.9996109008789,
+     "step1_loss": 1.0794854164123535,
+     "loss_mean": 0.8509533305962881,
+     "step1_grad_norm": 0.19599948823451996,
+     "grad_norm_median": 0.15208221226930618,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/8192x1/base-3"
+    }
+   ],
+   "head_rate": 15634.087505696674,
+   "head_repeats": [
+    15631.634456924232,
+    15634.087505696674,
+    15648.595739240454
+   ],
+   "head_time_to_first_step_s": 50.28982138633728,
+   "head_time_to_window_s": 59.357556104660034,
+   "head_step1_grad_norm": 0.1902277022600174,
+   "head_step1_grad_norm_range": [
+    0.1899643987417221,
+    0.19024567306041718
+   ],
+   "head_launches": [
+    {
+     "tokens_per_second_per_gpu": 15631.634456924232,
+     "peak_mem_allocated_gib": 121.1128478050232,
+     "peak_mem_reserved_gib": 122.533203125,
+     "time_to_first_step_s": 50.307435274124146,
+     "time_to_window_s": 59.357556104660034,
+     "step1_loss": 1.0766814947128296,
+     "loss_mean": 0.8510391737023989,
+     "step1_grad_norm": 0.1902277022600174,
+     "grad_norm_median": 0.1568925976753235,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/8192x1/head-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 15634.087505696674,
+     "peak_mem_allocated_gib": 121.1128478050232,
+     "peak_mem_reserved_gib": 122.513671875,
+     "time_to_first_step_s": 50.28982138633728,
+     "time_to_window_s": 60.03489804267883,
+     "step1_loss": 1.0766814947128296,
+     "loss_mean": 0.851140300432841,
+     "step1_grad_norm": 0.1899643987417221,
+     "grad_norm_median": 0.15442939847707748,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/8192x1/head-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 15648.595739240454,
+     "peak_mem_allocated_gib": 121.1128478050232,
+     "peak_mem_reserved_gib": 122.59375,
+     "time_to_first_step_s": 49.873846769332886,
+     "time_to_window_s": 59.19465088844299,
+     "step1_loss": 1.0766814947128296,
+     "loss_mean": 0.8510852158069611,
+     "step1_grad_norm": 0.19024567306041718,
+     "grad_norm_median": 0.15322761982679367,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/8192x1/head-3"
+    }
+   ],
+   "noise_margin": 0.01,
+   "within_noise": false,
+   "speedup": 3.9843585619723165,
+   "checks": {
+    "finite_loss": {
+     "pass": true,
+     "problems": []
+    },
+    "batch_digests": {
+     "pass": true,
+     "problems": []
+    },
+    "order": {
+     "pass": true,
+     "repeats": {}
+    },
+    "data": {
+     "pass": true,
+     "repeats": {}
+    },
+    "step1_loss": {
+     "head": [
+      1.0766814947128296,
+      1.0766814947128296,
+      1.0766814947128296
+     ],
+     "band": [
+      1.06869056224823,
+      1.0902802705764771
+     ],
+     "outside": [],
+     "pass": true
+    },
+    "loss_band": {
+     "pass": true,
+     "outside": []
+    },
+    "loss_mean": {
+     "pass": true,
+     "base_mean": 0.8509533305962881,
+     "head_mean": 0.8510882299807335,
+     "allowed": 0.004254766652981441,
+     "outside": []
+    }
+   },
+   "printed": {
+    "update": {
+     "pass": true,
+     "problems": [],
+     "stepped_parameters": {
+      "base": 240,
+      "head": 240
+     }
+    }
+   }
+  },
+  {
+   "point": "seq 8k, batch 6",
+   "key": "8192x6",
+   "fit_problems": [],
+   "base_fits": true,
+   "base_peak_allocated_gib": 258.9297089576721,
+   "head_fits": true,
+   "head_peak_allocated_gib": 218.64717531204224,
+   "base_rate": 3925.7528381031757,
+   "base_repeats": [
+    3925.615501661742,
+    3925.8416241407385,
+    3925.7528381031757
+   ],
+   "base_time_to_first_step_s": 65.94115853309631,
+   "base_time_to_window_s": 118.25160002708435,
+   "base_step1_grad_norm": 0.21646592020988464,
+   "base_step1_grad_norm_range": [
+    0.21646592020988464,
+    0.21646592020988464
+   ],
+   "base_launches": [
+    {
+     "tokens_per_second_per_gpu": 3925.615501661742,
+     "peak_mem_allocated_gib": 258.9297089576721,
+     "peak_mem_reserved_gib": 261.30078125,
+     "time_to_first_step_s": 66.68820071220398,
+     "time_to_window_s": 118.9284782409668,
+     "step1_loss": 0.921471357345581,
+     "loss_mean": 0.8795418540636698,
+     "step1_grad_norm": 0.21646592020988464,
+     "grad_norm_median": 0.07478053495287895,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/8192x6/base-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 3925.8416241407385,
+     "peak_mem_allocated_gib": 258.9297089576721,
+     "peak_mem_reserved_gib": 261.26171875,
+     "time_to_first_step_s": 65.94115853309631,
+     "time_to_window_s": 117.99321508407593,
+     "step1_loss": 0.921471357345581,
+     "loss_mean": 0.8795418540636698,
+     "step1_grad_norm": 0.21646592020988464,
+     "grad_norm_median": 0.07478053495287895,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/8192x6/base-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 3925.7528381031757,
+     "peak_mem_allocated_gib": 258.9297089576721,
+     "peak_mem_reserved_gib": 261.30078125,
+     "time_to_first_step_s": 65.73406982421875,
+     "time_to_window_s": 118.25160002708435,
+     "step1_loss": 0.921471357345581,
+     "loss_mean": 0.8795418540636698,
+     "step1_grad_norm": 0.21646592020988464,
+     "grad_norm_median": 0.07478053495287895,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/8192x6/base-3"
+    }
+   ],
+   "head_rate": 14299.864681848352,
+   "head_repeats": [
+    14295.217151846571,
+    14299.864681848352,
+    14301.211557585917
+   ],
+   "head_time_to_first_step_s": 53.63678765296936,
+   "head_time_to_window_s": 67.460116147995,
+   "head_step1_grad_norm": 0.21003733575344086,
+   "head_step1_grad_norm_range": [
+    0.21000421047210693,
+    0.21009819209575653
+   ],
+   "head_launches": [
+    {
+     "tokens_per_second_per_gpu": 14295.217151846571,
+     "peak_mem_allocated_gib": 218.64717531204224,
+     "peak_mem_reserved_gib": 220.580078125,
+     "time_to_first_step_s": 53.748547315597534,
+     "time_to_window_s": 67.57649397850037,
+     "step1_loss": 0.9207333922386169,
+     "loss_mean": 0.8798800756533941,
+     "step1_grad_norm": 0.21009819209575653,
+     "grad_norm_median": 0.07461229711771011,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/8192x6/head-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 14299.864681848352,
+     "peak_mem_allocated_gib": 218.64717531204224,
+     "peak_mem_reserved_gib": 221.068359375,
+     "time_to_first_step_s": 53.63678765296936,
+     "time_to_window_s": 67.460116147995,
+     "step1_loss": 0.9207333922386169,
+     "loss_mean": 0.8798526972532272,
+     "step1_grad_norm": 0.21003733575344086,
+     "grad_norm_median": 0.07562071830034256,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/8192x6/head-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 14301.211557585917,
+     "peak_mem_allocated_gib": 218.64717531204224,
+     "peak_mem_reserved_gib": 221.146484375,
+     "time_to_first_step_s": 50.467203855514526,
+     "time_to_window_s": 64.28430342674255,
+     "step1_loss": 0.9207333922386169,
+     "loss_mean": 0.8798777610063553,
+     "step1_grad_norm": 0.21000421047210693,
+     "grad_norm_median": 0.07851899787783623,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/8192x6/head-3"
+    }
+   ],
+   "noise_margin": 0.01,
+   "within_noise": false,
+   "speedup": 3.642578957863706,
+   "checks": {
+    "finite_loss": {
+     "pass": true,
+     "problems": []
+    },
+    "batch_digests": {
+     "pass": true,
+     "problems": []
+    },
+    "order": {
+     "pass": true,
+     "repeats": {}
+    },
+    "data": {
+     "pass": true,
+     "repeats": {}
+    },
+    "step1_loss": {
+     "head": [
+      0.9207333922386169,
+      0.9207333922386169,
+      0.9207333922386169
+     ],
+     "band": [
+      0.9122566437721252,
+      0.9306860709190369
+     ],
+     "outside": [],
+     "pass": true
+    },
+    "loss_band": {
+     "pass": true,
+     "outside": []
+    },
+    "loss_mean": {
+     "pass": true,
+     "base_mean": 0.8795418540636698,
+     "head_mean": 0.8798701779709922,
+     "allowed": 0.004397709270318349,
+     "outside": []
+    }
+   },
+   "printed": {
+    "update": {
+     "pass": true,
+     "problems": [],
+     "stepped_parameters": {
+      "base": 240,
+      "head": 240
+     }
+    }
+   }
+  },
+  {
+   "point": "seq 16k, batch 1",
+   "key": "16384x1",
+   "fit_problems": [],
+   "base_fits": true,
+   "base_peak_allocated_gib": 119.11859369277954,
+   "head_fits": true,
+   "head_peak_allocated_gib": 208.46876859664917,
+   "base_rate": 3706.3850335832853,
+   "base_repeats": [
+    3706.3850335832853,
+    3707.2389839127536,
+    3705.9447944996864
+   ],
+   "base_time_to_first_step_s": 55.985068559646606,
+   "base_time_to_window_s": 73.70029711723328,
+   "base_step1_grad_norm": 0.20799759030342102,
+   "base_step1_grad_norm_range": [
+    0.20799759030342102,
+    0.20799759030342102
+   ],
+   "base_launches": [
+    {
+     "tokens_per_second_per_gpu": 3706.3850335832853,
+     "peak_mem_allocated_gib": 119.11859369277954,
+     "peak_mem_reserved_gib": 126.01171875,
+     "time_to_first_step_s": 56.464168548583984,
+     "time_to_window_s": 74.17831015586853,
+     "step1_loss": 0.858116865158081,
+     "loss_mean": 0.8635489046573639,
+     "step1_grad_norm": 0.20799759030342102,
+     "grad_norm_median": 0.11914987489581108,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/16384x1/base-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 3707.2389839127536,
+     "peak_mem_allocated_gib": 119.11859369277954,
+     "peak_mem_reserved_gib": 125.9921875,
+     "time_to_first_step_s": 55.82159471511841,
+     "time_to_window_s": 73.52793455123901,
+     "step1_loss": 0.858116865158081,
+     "loss_mean": 0.8635489046573639,
+     "step1_grad_norm": 0.20799759030342102,
+     "grad_norm_median": 0.11914987489581108,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/16384x1/base-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 3705.9447944996864,
+     "peak_mem_allocated_gib": 119.11859369277954,
+     "peak_mem_reserved_gib": 125.9140625,
+     "time_to_first_step_s": 55.985068559646606,
+     "time_to_window_s": 73.70029711723328,
+     "step1_loss": 0.858116865158081,
+     "loss_mean": 0.8635489046573639,
+     "step1_grad_norm": 0.20799759030342102,
+     "grad_norm_median": 0.11914987489581108,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/16384x1/base-3"
+    }
+   ],
+   "head_rate": 16230.988397245908,
+   "head_repeats": [
+    16230.988397245908,
+    16210.856712437688,
+    16232.028561873276
+   ],
+   "head_time_to_first_step_s": 49.202796936035156,
+   "head_time_to_window_s": 53.31181883811951,
+   "head_step1_grad_norm": 0.2294427752494812,
+   "head_step1_grad_norm_range": [
+    0.228110671043396,
+    0.2298269420862198
+   ],
+   "head_launches": [
+    {
+     "tokens_per_second_per_gpu": 16230.988397245908,
+     "peak_mem_allocated_gib": 208.46876859664917,
+     "peak_mem_reserved_gib": 209.412109375,
+     "time_to_first_step_s": 49.67718267440796,
+     "time_to_window_s": 53.806315898895264,
+     "step1_loss": 0.8582854866981506,
+     "loss_mean": 0.8644247700770696,
+     "step1_grad_norm": 0.2298269420862198,
+     "grad_norm_median": 0.11175011843442917,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/16384x1/head-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 16210.856712437688,
+     "peak_mem_allocated_gib": 208.46876859664917,
+     "peak_mem_reserved_gib": 209.451171875,
+     "time_to_first_step_s": 48.8636634349823,
+     "time_to_window_s": 52.975860595703125,
+     "step1_loss": 0.8582854866981506,
+     "loss_mean": 0.8643058737119039,
+     "step1_grad_norm": 0.2294427752494812,
+     "grad_norm_median": 0.11279839277267456,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/16384x1/head-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 16232.028561873276,
+     "peak_mem_allocated_gib": 208.46876859664917,
+     "peak_mem_reserved_gib": 209.080078125,
+     "time_to_first_step_s": 49.202796936035156,
+     "time_to_window_s": 53.31181883811951,
+     "step1_loss": 0.8582854866981506,
+     "loss_mean": 0.8641292750835419,
+     "step1_grad_norm": 0.228110671043396,
+     "grad_norm_median": 0.11614560708403587,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/16384x1/head-3"
+    }
+   ],
+   "noise_margin": 0.01,
+   "within_noise": false,
+   "speedup": 4.3791965082359505,
+   "checks": {
+    "finite_loss": {
+     "pass": true,
+     "problems": []
+    },
+    "batch_digests": {
+     "pass": true,
+     "problems": []
+    },
+    "order": {
+     "pass": true,
+     "repeats": {}
+    },
+    "data": {
+     "pass": true,
+     "repeats": {}
+    },
+    "step1_loss": {
+     "head": [
+      0.8582854866981506,
+      0.8582854866981506,
+      0.8582854866981506
+     ],
+     "band": [
+      0.8495356965065003,
+      0.8666980338096618
+     ],
+     "outside": [],
+     "pass": true
+    },
+    "loss_band": {
+     "pass": true,
+     "outside": []
+    },
+    "loss_mean": {
+     "pass": true,
+     "base_mean": 0.8635489046573639,
+     "head_mean": 0.8642866396241718,
+     "allowed": 0.004317744523286819,
+     "outside": []
+    }
+   },
+   "printed": {
+    "update": {
+     "pass": true,
+     "problems": [],
+     "stepped_parameters": {
+      "base": 240,
+      "head": 240
+     }
+    }
+   }
+  },
+  {
+   "point": "seq 16k, batch 3",
+   "key": "16384x3",
+   "fit_problems": [],
+   "base_fits": true,
+   "base_peak_allocated_gib": 258.9304909706116,
+   "head_fits": true,
+   "head_peak_allocated_gib": 218.91356325149536,
+   "base_rate": 3699.674636591552,
+   "base_repeats": [
+    3699.275525011923,
+    3700.136985279129,
+    3699.674636591552
+   ],
+   "base_time_to_first_step_s": 65.735347032547,
+   "base_time_to_window_s": 121.09296536445618,
+   "base_step1_grad_norm": 0.24117796123027802,
+   "base_step1_grad_norm_range": [
+    0.24117796123027802,
+    0.24117796123027802
+   ],
+   "base_launches": [
+    {
+     "tokens_per_second_per_gpu": 3699.275525011923,
+     "peak_mem_allocated_gib": 258.9304909706116,
+     "peak_mem_reserved_gib": 261.275390625,
+     "time_to_first_step_s": 65.735347032547,
+     "time_to_window_s": 121.09296536445618,
+     "step1_loss": 0.9148491621017456,
+     "loss_mean": 0.8728364383180937,
+     "step1_grad_norm": 0.24117796123027802,
+     "grad_norm_median": 0.07202194258570671,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/16384x3/base-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 3700.136985279129,
+     "peak_mem_allocated_gib": 258.9304909706116,
+     "peak_mem_reserved_gib": 261.275390625,
+     "time_to_first_step_s": 65.5799469947815,
+     "time_to_window_s": 120.81979131698608,
+     "step1_loss": 0.9148491621017456,
+     "loss_mean": 0.8728364383180937,
+     "step1_grad_norm": 0.24117796123027802,
+     "grad_norm_median": 0.07202194258570671,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/16384x3/base-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 3699.674636591552,
+     "peak_mem_allocated_gib": 258.9304909706116,
+     "peak_mem_reserved_gib": 261.3359375,
+     "time_to_first_step_s": 66.35550737380981,
+     "time_to_window_s": 121.82431960105896,
+     "step1_loss": 0.9148491621017456,
+     "loss_mean": 0.8728364383180937,
+     "step1_grad_norm": 0.24117796123027802,
+     "grad_norm_median": 0.07202194258570671,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/16384x3/base-3"
+    }
+   ],
+   "head_rate": 14000.4702150443,
+   "head_repeats": [
+    14000.4702150443,
+    14001.043075516885,
+    13991.674177364539
+   ],
+   "head_time_to_first_step_s": 51.4781379699707,
+   "head_time_to_window_s": 65.58489751815796,
+   "head_step1_grad_norm": 0.23259210586547852,
+   "head_step1_grad_norm_range": [
+    0.23250003159046173,
+    0.2327125370502472
+   ],
+   "head_launches": [
+    {
+     "tokens_per_second_per_gpu": 14000.4702150443,
+     "peak_mem_allocated_gib": 218.91356325149536,
+     "peak_mem_reserved_gib": 222.005859375,
+     "time_to_first_step_s": 51.55780363082886,
+     "time_to_window_s": 65.6995415687561,
+     "step1_loss": 0.9147772789001465,
+     "loss_mean": 0.8732388665278753,
+     "step1_grad_norm": 0.23250003159046173,
+     "grad_norm_median": 0.07515239343047142,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/16384x3/head-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 14001.043075516885,
+     "peak_mem_allocated_gib": 218.91356325149536,
+     "peak_mem_reserved_gib": 221.927734375,
+     "time_to_first_step_s": 51.4781379699707,
+     "time_to_window_s": 65.58489751815796,
+     "step1_loss": 0.9147772789001465,
+     "loss_mean": 0.8732676977912585,
+     "step1_grad_norm": 0.23259210586547852,
+     "grad_norm_median": 0.07323739677667618,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/16384x3/head-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 13991.674177364539,
+     "peak_mem_allocated_gib": 218.91356325149536,
+     "peak_mem_reserved_gib": 221.654296875,
+     "time_to_first_step_s": 50.86445164680481,
+     "time_to_window_s": 64.96897006034851,
+     "step1_loss": 0.9147772789001465,
+     "loss_mean": 0.8732136910160383,
+     "step1_grad_norm": 0.2327125370502472,
+     "grad_norm_median": 0.0726662389934063,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/16384x3/head-3"
+    }
+   ],
+   "noise_margin": 0.01,
+   "within_noise": false,
+   "speedup": 3.7842436403928477,
+   "checks": {
+    "finite_loss": {
+     "pass": true,
+     "problems": []
+    },
+    "batch_digests": {
+     "pass": true,
+     "problems": []
+    },
+    "order": {
+     "pass": true,
+     "repeats": {}
+    },
+    "data": {
+     "pass": true,
+     "repeats": {}
+    },
+    "step1_loss": {
+     "head": [
+      0.9147772789001465,
+      0.9147772789001465,
+      0.9147772789001465
+     ],
+     "band": [
+      0.9057006704807281,
+      0.9239976537227631
+     ],
+     "outside": [],
+     "pass": true
+    },
+    "loss_band": {
+     "pass": true,
+     "outside": []
+    },
+    "loss_mean": {
+     "pass": true,
+     "base_mean": 0.8728364383180937,
+     "head_mean": 0.873240085111724,
+     "allowed": 0.004364182191590469,
+     "outside": []
+    }
+   },
+   "printed": {
+    "update": {
+     "pass": true,
+     "problems": [],
+     "stepped_parameters": {
+      "base": 240,
+      "head": 240
+     }
+    }
+   }
+  },
+  {
+   "point": "seq 32k, batch 1",
+   "key": "32768x1",
+   "fit_problems": [],
+   "base_fits": true,
+   "base_peak_allocated_gib": 189.02564096450806,
+   "head_fits": true,
+   "head_peak_allocated_gib": 232.85687589645386,
+   "base_rate": 3237.8821484620935,
+   "base_repeats": [
+    3237.906617604937,
+    3235.83744234029,
+    3237.8821484620935
+   ],
+   "base_time_to_first_step_s": 66.73255205154419,
+   "base_time_to_window_s": 107.2566089630127,
+   "base_step1_grad_norm": 0.238325297832489,
+   "base_step1_grad_norm_range": [
+    0.238325297832489,
+    0.238325297832489
+   ],
+   "base_launches": [
+    {
+     "tokens_per_second_per_gpu": 3237.906617604937,
+     "peak_mem_allocated_gib": 189.02564096450806,
+     "peak_mem_reserved_gib": 202.595703125,
+     "time_to_first_step_s": 66.73255205154419,
+     "time_to_window_s": 107.2566089630127,
+     "step1_loss": 0.898181676864624,
+     "loss_mean": 0.8722803791364034,
+     "step1_grad_norm": 0.238325297832489,
+     "grad_norm_median": 0.08475051820278168,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/32768x1/base-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 3235.83744234029,
+     "peak_mem_allocated_gib": 189.02564096450806,
+     "peak_mem_reserved_gib": 202.634765625,
+     "time_to_first_step_s": 64.03556323051453,
+     "time_to_window_s": 104.57854986190796,
+     "step1_loss": 0.898181676864624,
+     "loss_mean": 0.8722803791364034,
+     "step1_grad_norm": 0.238325297832489,
+     "grad_norm_median": 0.08475051820278168,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/32768x1/base-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 3237.8821484620935,
+     "peak_mem_allocated_gib": 189.02564096450806,
+     "peak_mem_reserved_gib": 202.615234375,
+     "time_to_first_step_s": 66.82694578170776,
+     "time_to_window_s": 107.34204316139221,
+     "step1_loss": 0.898181676864624,
+     "loss_mean": 0.8722803791364034,
+     "step1_grad_norm": 0.238325297832489,
+     "grad_norm_median": 0.08475051820278168,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/32768x1/base-3"
+    }
+   ],
+   "head_rate": 13986.222011865628,
+   "head_repeats": [
+    13971.246363903321,
+    13989.818250665783,
+    13986.222011865628
+   ],
+   "head_time_to_first_step_s": 55.03166365623474,
+   "head_time_to_window_s": 64.46958231925964,
+   "head_step1_grad_norm": 0.2525996267795563,
+   "head_step1_grad_norm_range": [
+    0.25242674350738525,
+    0.2526063919067383
+   ],
+   "head_launches": [
+    {
+     "tokens_per_second_per_gpu": 13971.246363903321,
+     "peak_mem_allocated_gib": 232.85687589645386,
+     "peak_mem_reserved_gib": 233.658203125,
+     "time_to_first_step_s": 52.27532172203064,
+     "time_to_window_s": 61.713845014572144,
+     "step1_loss": 0.8978621363639832,
+     "loss_mean": 0.8732577562332153,
+     "step1_grad_norm": 0.2526063919067383,
+     "grad_norm_median": 0.0837416835129261,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/32768x1/head-1"
+    },
+    {
+     "tokens_per_second_per_gpu": 13989.818250665783,
+     "peak_mem_allocated_gib": 232.85687589645386,
+     "peak_mem_reserved_gib": 233.658203125,
+     "time_to_first_step_s": 55.03166365623474,
+     "time_to_window_s": 64.46958231925964,
+     "step1_loss": 0.8978621363639832,
+     "loss_mean": 0.8729159782330195,
+     "step1_grad_norm": 0.2525996267795563,
+     "grad_norm_median": 0.08356312662363052,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/32768x1/head-2"
+    },
+    {
+     "tokens_per_second_per_gpu": 13986.222011865628,
+     "peak_mem_allocated_gib": 232.85687589645386,
+     "peak_mem_reserved_gib": 233.619140625,
+     "time_to_first_step_s": 55.34430456161499,
+     "time_to_window_s": 64.77510023117065,
+     "step1_loss": 0.8978621363639832,
+     "loss_mean": 0.872954286634922,
+     "step1_grad_norm": 0.25242674350738525,
+     "grad_norm_median": 0.08536994829773903,
+     "dir": "/mnt/halo/ref_root/results/inkling2-mini-sft-lora-1gpu_official_official_ab14e1be/32768x1/head-3"
+    }
+   ],
+   "noise_margin": 0.01,
+   "within_noise": false,
+   "speedup": 4.31955870244033,
+   "checks": {
+    "finite_loss": {
+     "pass": true,
+     "problems": []
+    },
+    "batch_digests": {
+     "pass": true,
+     "problems": []
+    },
+    "order": {
+     "pass": true,
+     "repeats": {}
+    },
+    "data": {
+     "pass": true,
+     "repeats": {}
+    },
+    "step1_loss": {
+     "head": [
+      0.8978621363639832,
+      0.8978621363639832,
+      0.8978621363639832
+     ],
+     "band": [
+      0.8891998600959777,
+      0.9071634936332703
+     ],
+     "outside": [],
+     "pass": true
+    },
+    "loss_band": {
+     "pass": true,
+     "outside": []
+    },
+    "loss_mean": {
+     "pass": true,
+     "base_mean": 0.8722803791364034,
+     "head_mean": 0.8730426737003856,
+     "allowed": 0.004361401895682017,
+     "outside": []
+    }
+   },
+   "printed": {
+    "update": {
+     "pass": true,
+     "problems": [],
+     "stepped_parameters": {
+      "base": 240,
+      "head": 240
+     }
+    }
+   }
+  }
+ ],
+ "verdict": {
+  "gain": 4.21869931561333,
+  "points_measured": 11,
+  "points_outside_noise": 11,
+  "points_fit_on_head_only": [],
+  "failed": [],
+  "pass": true
+ },
+ "wall_seconds": 16814.1,
+ "launch_seconds": 16282.0,
+ "launches": 98
+}

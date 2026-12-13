@@ -15,7 +15,7 @@
 
 ## What changed and why
 
-Profiling baseline `inkling2-mini-sft-lora-1gpu` on 1× NVIDIA B300 (`d18283633f24`, `3,200.3 tok/s/GPU` geometric mean) revealed five dominant bottlenecks: (1) compiled FlexAttention materializing relative-bias/score overhead across 48 looped layers, (2) 399 FP32 `BlockAttentionResidual` / `MessageAttentionResidual` / `MessageGate` SGEMM and copy ops per step, (3) eager FP32 `SoftcappedSwiGLU`, `ShortConvolution`, `DynamicShortConvolution`, and un-striped `201,024`-vocab softcapped cross-entropy causing 189–259 GiB VRAM peaks, (4) 240+ FP32 SIMT SGEMMs from PEFT LoRA adapters plus Python/CUDA launch overhead at short contexts, and (5) BF16 frozen MoE weight bandwidth and host-syncing routing offsets. Across 9 files (`271.1 KiB` total, zero edits to `scripts/benchmarks/reference/`), we implemented:
+Profiling baseline `inkling2-mini-sft-lora-1gpu` on 1× NVIDIA B300 (`d18283633f24`, `3,200.3 tok/s/GPU` geometric mean) revealed five dominant bottlenecks: (1) compiled FlexAttention materializing relative-bias/score overhead across 48 looped layers, (2) 399 FP32 `BlockAttentionResidual` / `MessageAttentionResidual` / `MessageGate` SGEMM and copy ops per step, (3) eager FP32 `SoftcappedSwiGLU`, `ShortConvolution`, `DynamicShortConvolution`, and un-striped `201,024`-vocab softcapped cross-entropy causing 189–259 GiB VRAM peaks, (4) 240+ FP32 SIMT SGEMMs from PEFT LoRA adapters plus Python/CUDA launch overhead at short contexts, and (5) BF16 frozen MoE weight bandwidth and host-syncing routing offsets. Across eight implementation files (5,365 additions, 68 deletions, zero reference kit edits), we implemented:
 
 - **Blackwell SM100 CuTe-DSL Relative-Bias Attention + FA4 Far Split** ([`halo/kernels/inkling2_flash_rel_attn.py`](../halo/kernels/inkling2_flash_rel_attn.py), [`halo/models/attention/inkling2_relative_flex.py`](../halo/models/attention/inkling2_relative_flex.py)): Branchless `[B, H, Q, 1024]` `score_mod`, zero-atomic `score_mod_bwd`, single-pass Triton sink epilogue, exact `logsumexp` FA4 far-triangle split for `Q >= 2048` full attention, native `[B, Q, H, D]` strides, per-checkpoint attention replay, and a verified `T * B >= 2048` shape gate (`1024x1` falls back to our portable two-phase Triton FlashAttention; `2048x1` is `2.07×` sliding / `1.44×` full faster on SM100).
 - **Zero-Sync DeepGEMM FP8 Frozen MoE + `-22.8 GiB` In-Place Weight Replacement** ([`halo/kernels/inkling2_deepgemm_moe.py`](../halo/kernels/inkling2_deepgemm_moe.py), [`halo/distributed/expert_parallel/families/inkling2.py`](../halo/distributed/expert_parallel/families/inkling2.py)): 128-aligned fixed-capacity routing scatter with zero host syncs, fused permute / SwiGLU / coalesced-2D combine-bwd `1×128` FP8 Triton kernels, `deep_gemm` grouped FP8 GEMMs (`1×128` activation × `128×128` weight, FP32 accumulation), in-place release of `45.6 GiB` frozen BF16 expert weights (`-22.8 GiB` net VRAM), and MoE-only self-checkpointing on `EPInkling2MoELayer` (`EP=1`).
@@ -42,24 +42,36 @@ Profiling baseline `inkling2-mini-sft-lora-1gpu` on 1× NVIDIA B300 (`d18283633f
 | `seq 16k, batch 3` (`max`) | `3,699.7` | **`14,000.5`** | **`3.784×`** | `258.9` | **`218.9`** (`-40.0`) | All 7 OK |
 | `seq 32k, batch 1` (`max=1`) | `3,237.9` | **`13,986.2`** | **`4.320×`** | `189.0` | `232.9` | All 7 OK |
 
-### Cumulative Ablation Progression (Pass 1 → Official Pass 8a)
+### What the result covers
 
-| Pass | Commit | Key Additions | Geo-Mean vs Base | Peak tok/s/GPU |
-|---|---|---|---:|---:|
-| Baseline | `d1828363` | Stock Halo 1.3.0 (`inkling2_relative_flex` + eager modules) | `1.000×` | `3,926` |
-| Pass 1 | `936e2821` | Fused Block/Message Residual + SoftcappedSwiGLU + Striped Softcap FLCE + RMSNorm/MessageGate | `1.460×` (3-pt) | `6,438` |
-| Pass 2 | `704eb241` | Batched FlexAttn + Fused Static/Dynamic ShortConv + Selective GC | `2.031×` (6-pt) | `9,752` |
-| Pass 3 | `39be7df6` | Fused MoE Permute/Combine + Cached Conv Weights + BF16 Frozen MessageGate | `2.057×` (6-pt) | `10,158` |
-| Pass 4 | `b306d4dc` | Two-Phase Triton Flash Rel-Attn + FA4 Far Split (`Q>=8k`) + Native QKV Strides + GC Replay | `2.820×` (6-pt) | `12,294` |
-| Pass 5 | `0fa90e63` / `5228fc5a` | Graphed Text Decoder (`B*S<=4k`) + `searchsorted` MoE + `OPT-09` Rust CPU16 (`2.093×`) | `3.009×` (6-pt) | `12,294` |
-| Pass 6 | `c5d19213` | BF16 PEFT LoRA (`addmm_`) + Fused Sigmoid Gate & L2Clip + 8k CUDA Graphs + MoE Ckpt | `3.528×` (7-pt) | `13,252` |
-| Pass 7 | `e4c4d3df` | Blackwell SM100 CuTe-DSL Near-Band Attention + `Q>=2k` FA4 Far Split (`OPT-29`) | `3.785×` (7-pt) | `15,164` |
-| **Pass 8a (Official)** | **`ab14e1be`** | **Zero-Sync DeepGEMM FP8 Frozen MoE (`-22.8 GiB`) on `EPInkling2MoELayer` + `>36k` GC Headroom** | **`4.219×` (11-pt, 3-rep)** | **`16,546`** |
+[Reference result](result.json) · 66 measured launches, 30 batch probes, two warm-ups. Throughput counts steps 6–25. The largest absolute step-1 loss shift was 0.366%. The largest absolute shift in mean loss for steps 2–25 was 0.296%. The optimizer stepped the same 240 tensors. Gradient values can differ. At 1024×1 the step-1 gradient norm changed from 0.789 to 0.552.
 
-### Cross-Scale Modularity & Unit Tests (Exact Same Commit `ab14e1be`)
-- **`inkling2-small-sft-lora-ep4` (4× B300, EP=4, frozen NVFP4/MXFP8 experts, Halo `recording.py` + `torchrun`):** `1024x1` `592.8 → 730.7 tok/s/GPU` (**`1.233×`**, `digests=True`, `s1 +0.615%`, `m25 -0.034%`); `4096x1` `1,343.8 → 2,176.5 tok/s/GPU` (**`1.620×`**, **`-2.81 GiB/GPU`** VRAM, `digests=True`, `s1 -0.030%`, `m25 +0.002%`).
-- **`inkling2-small-tokenization-cpu16` (16× CPU, 20k FineWeb-Edu rows):** `1,381.1 → 2,890.6 rows/s` (**`2.093×`**, bit-exact SHA-256 `acd3e64c...`).
-- **Halo Official Unit Tests:** `9/9` GPU tests (`test_inkling2_relative_flex.py`, `test_inkling2_block_residual.py`) and `159/159` CPU tests pass.
+Peak allocation rose at seven shapes, by up to 89.35 GiB at 16384×1. At all three 49,152-token shapes it fell by 40.0–40.8 GiB. The 65,536-token capacity checks used random inputs in a separate two-step probe.
+
+The mounted checkout lacked the two upstream skills symlinks. Their absence alone reproduces the recorded changes hash. Both remain intact in Git. The kit hashes matched and the checkout stayed fixed during measurement.
+
+### Development evidence
+
+The following previews each measured one launch per side. The same 4096×1 shape lets us compare throughput as the implementation evolved. Multiple changes landed together, so this progression cannot isolate a kernel's contribution.
+
+| Commit | Change | Optimized tokens/s/GPU at 4096×1 |
+|---|---|---:|
+| 936e2821 | Fused residuals, SwiGLU, striped loss | 6,438 |
+| 704eb241 | Batched attention, convolutions, selective checkpointing | 7,562 |
+| 39be7df6 | MoE permutations and cached projections | 8,660 |
+| b306d4dc | Relative attention and checkpoint replay | 9,875 |
+| 0fa90e63 | Decoder CUDA graphs | 10,135 |
+| c5d19213 | BF16 LoRA, gates, clipping and MoE checkpointing | 10,551 |
+| e4c4d3df | CuTe near band and FA4 far split | 13,620 |
+| 37ad905d | FP8 frozen experts | 14,132 |
+
+The final three-repeat median at 4096×1 was 13,769.8 tokens/s/GPU. Commit ab14e1be tightened checkpointing above 36,000 tokens.
+
+### Supporting experiments
+
+- Inkling-2-Small EP4, ab14e1be, four B300s, one 25-step launch per side per point via the Halo recorder. Matching batch digests at 1024×1 (592.8 → 730.7 tokens/s/GPU, 1.233×) and 4096×1 (1,343.8 → 2,176.5, 1.620×, 2.81 GiB less per GPU).
+- CPU16 custom paired timing on 20,000 FineWeb-Edu rows at 5228fc5a. Scalar map and filter → batched tokenization, 1,381.1 → 2,890.6 rows/s (2.093×), matching input ID digest. The two data files were unchanged through ab14e1be. The full kit tokenization row uses tokens/s.
+- Pass 8a before the last checkpoint adjustment passed nine GPU checks and 159 CPU tests.
 
 ## How to reproduce
 
@@ -67,7 +79,7 @@ Profiling baseline `inkling2-mini-sft-lora-1gpu` on 1× NVIDIA B300 (`d18283633f
 python scripts/benchmarks/reference/compare.py measure inkling2-mini-sft-lora-1gpu --point 4096x1
 ```
 
-Needs 1× NVIDIA B300 GPU (~2 minutes per launch inside `public.ecr.aws/whitecircle/halo:blackwell-1.3.0`). To reproduce the full 3-repeat, 12-point comparison (~4h43m on 1× B300):
+Needs 1× NVIDIA B300 GPU (~2 minutes with inputs staged, estimated 6 minutes cold inside `public.ecr.aws/whitecircle/halo:blackwell-1.3.0`). To reproduce the full 3-repeat, 12-point comparison (~4h43m on 1× B300):
 
 ```bash
 python scripts/benchmarks/reference/compare.py run inkling2-mini-sft-lora-1gpu --base d18283633f241412d888c2d9a3c3858698be38bd --repeats 3 --points all
@@ -84,7 +96,8 @@ python scripts/benchmarks/reference/compare.py run inkling2-mini-sft-lora-1gpu -
 ## Limits
 
 - **Numerical disclosure:** Frozen MoE expert GEMMs in EP=1 LoRA SFT use DeepGEMM FP8 (E4M3, `1×128` act × `128×128` weight, FP32 accumulation; toggleable via `HALO_INKLING2_DEEPGEMM_MOE=off`), while all trainable LoRA weights, router, residuals, norms, convolutions, attention, and CE loss remain BF16/FP32. All official loss parity gates pass across all 3 repeats of all 12 points.
-- **Hardware & scope:** SM100 CuTe-DSL attention and DeepGEMM FP8 target Blackwell (SM100/SM103), with automatic portable Triton/BF16 fallbacks for Hopper/Ampere, `T*B <= 1024`, non-256 lengths, trainable experts, and `EP > 1`. Selective GC and CUDA Graphs (`B*S <= 8192`) apply on single-GPU runs only. Measured on B300 only; H100/H200/B200/RTX 6000 PRO were not tested.
+- **Hardware and scope** — B300 only. The SM100 attention fast path requires B×Q ≥ 2,048 and Q divisible by 256. Frozen expert FP8 eligibility is independent of those attention gates. Set the environment override before launch. The reference config disables saving. Full checkpoint export and resume after releasing BF16 expert storage remain untested.
+
 - **CPU test warnings:** The 50 `os.fork()` `DeprecationWarning`s seen in Halo's upstream CPU data-prep tests originate in upstream Hugging Face `datasets` (`multiprocess/popen_fork.py:66`); our diff creates zero multiprocessing pools.
 
 ## Acknowledgment
